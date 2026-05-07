@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from 'react'
-import { fetchPhotos } from '../services/photos'
+import React, { useEffect, useState } from "react";
+import { fetchPhotos } from "../services/photos";
 
 export default function PhotosPanel() {
-  const [photos, setPhotos] = useState<string[]>([])
+  const [photos, setPhotos] = useState<string[]>([]);
 
   useEffect(() => {
-    fetchPhotos().then(setPhotos)
-  }, [])
+    fetchPhotos().then(setPhotos);
+  }, []);
 
   return (
     <div className="panel photos">
@@ -17,5 +17,5 @@ export default function PhotosPanel() {
         ))}
       </div>
     </div>
-  )
+  );
 }

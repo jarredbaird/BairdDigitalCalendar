@@ -1,14 +1,61 @@
-:root{--gap:16px;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial}
-body{margin:0}
-.app{padding:16px}
-main{display:flex;gap:var(--gap)}
-.left{flex:1}
-.right{width:420px;display:flex;flex-direction:column;gap:var(--gap)}
-.panel{background:#fff;border-radius:8px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.photos .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-.photos img{width:100%;height:120px;object-fit:cover;border-radius:6px}
-.calendar ul,.tasks ul{list-style:none;padding:0;margin:0}
-.calendar li,.tasks li{padding:8px 0;border-bottom:1px solid #eee}
-.tasks li.todo{color:#555}
-.tasks li.in-progress{color:orange}
-.tasks li.done{color:green}
+:root {
+  --gap: 16px;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial;
+}
+body {
+  margin: 0;
+}
+.app {
+  padding: 16px;
+}
+main {
+  display: flex;
+  gap: var(--gap);
+}
+.left {
+  flex: 1;
+}
+.right {
+  width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.panel {
+  background: #fff;
+  border-radius: 8px;
+  padding: 12px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.photos .grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.photos img {
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.calendar ul,
+.tasks ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.calendar li,
+.tasks li {
+  padding: 8px 0;
+  border-bottom: 1px solid #eee;
+}
+.tasks li.todo {
+  color: #555;
+}
+.tasks li.in-progress {
+  color: orange;
+}
+.tasks li.done {
+  color: green;
+}

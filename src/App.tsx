@@ -1,7 +1,7 @@
-import React from 'react'
-import PhotosPanel from './components/PhotosPanel'
-import CalendarPanel from './components/CalendarPanel'
-import TasksPanel from './components/TasksPanel'
+import React from "react";
+import PhotosPanel from "./components/PhotosPanel";
+import CalendarPanel from "./components/CalendarPanel";
+import TasksPanel from "./components/TasksPanel";
 
 export default function App() {
   return (
@@ -19,5 +19,5 @@ export default function App() {
         </section>
       </main>
     </div>
-  )
+  );
 }
