@@ -442,10 +442,7 @@ export default function App() {
     minute: "2-digit",
     hour12: false,
   });
-  const seconds = now.toLocaleTimeString([], {
-    second: "2-digit",
-    hour12: false,
-  });
+  const seconds = String(now.getSeconds()).padStart(2, "0");
   const weekday = now.toLocaleDateString([], { weekday: "long" });
   const monthDay = now.toLocaleDateString([], {
     month: "long",
@@ -526,8 +523,10 @@ export default function App() {
               <span>{timeMain}</span>
               <small>{seconds}</small>
             </div>
-            <div className="clock-date">{weekday}</div>
-            <div className="clock-subdate">{monthDay}</div>
+            <div className="clock-day">
+              <div className="clock-date">{weekday}</div>
+              <div className="clock-subdate">{monthDay}</div>
+            </div>
             <div className="photo-source-inline">
               {isUsingPlaceholders ?
                 "Using placeholder photos"
@@ -569,22 +568,24 @@ export default function App() {
 
           <section className="weather-strip glass">
             <div className="weather-current">
-              <div className="weather-stat">Wind {weather.windSpeed} mph</div>
-              <div className="weather-stat">
-                Sunrise {weather.days[0]?.sunrise || "--"}
-              </div>
               <div className="weather-temp">
-                {weather.currentTemp}° <span>{weatherIcon(weather.code)}</span>
+                <span>{weatherIcon(weather.code)}</span> {weather.currentTemp}°
+              </div>
+              <div className="weather-stats">
+                <div className="weather-stat">Wind {weather.windSpeed} mph</div>
+                <div className="weather-stat">
+                  Sunrise {weather.days[0]?.sunrise || "--"}
+                </div>
               </div>
             </div>
 
             <div className="weather-days">
               {weather.days.map((d, idx) => (
                 <div className="weather-day" key={`${d.label}-${idx}`}>
-                  <div>{d.label.toUpperCase()}</div>
+                  <div className="weather-label">{d.label}</div>
                   <div className="weather-icon">{weatherIcon(d.code)}</div>
-                  <div>
-                    {d.tempMax} {d.tempMin}
+                  <div className="weather-range">
+                    <span>{d.tempMax}°</span> {d.tempMin}°
                   </div>
                 </div>
               ))}
