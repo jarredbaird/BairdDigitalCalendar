@@ -58,6 +58,8 @@ public class MainActivity extends Activity {
         WebSettings options = web.getSettings();
         options.setJavaScriptEnabled(true);
         options.setDomStorageEnabled(true);
+        // Tells the page it's on the wall calendar, where nobody can sign in.
+        options.setUserAgentString(options.getUserAgentString() + " BairdCalendar");
         options.setUseWideViewPort(true);
         options.setLoadWithOverviewMode(true);
         web.setWebViewClient(new PageClient());

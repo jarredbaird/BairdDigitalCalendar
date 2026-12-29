@@ -1,11 +1,19 @@
 import express from 'express'
 import dotenv from 'dotenv'
 import crypto from 'crypto'
+import fs from 'fs'
+import { fileURLToPath } from 'url'
 
 dotenv.config()
 
 const app = express()
-app.use(express.json())
+app.use(express.json({ limit: '8mb' }))
+
+// Another website can't add this header without this server's permission.
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.headers['x-calendar']) return next()
+  res.status(403).json({ error: 'not allowed' })
+})
 
 const PORT = process.env.PORT || 3000
 
@@ -32,6 +40,8 @@ app.get('/api/config', (req, res) => {
   res.json({
     latitude: number(process.env.WEATHER_LATITUDE),
     longitude: number(process.env.WEATHER_LONGITUDE),
+    google: Boolean(tokenStore.google),
+    clickup: Boolean(tokenStore.clickup),
   })
 })
 
@@ -48,7 +58,7 @@ app.get('/auth/google', (req, res) => {
     redirect_uri: process.env.GOOGLE_REDIRECT_URI || `http://localhost:${PORT}/auth/google/callback`,
     response_type: 'code',
     scope:
-      'openid profile email https://www.googleapis.com/auth/photoslibrary.readonly https://www.googleapis.com/auth/photospicker.mediaitems.readonly https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+      'openid profile email https://www.googleapis.com/auth/photospicker.mediaitems.readonly https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly',
     access_type: 'offline',
     prompt: 'consent',
     state,
@@ -86,7 +96,7 @@ app.get('/auth/google/callback', async (req, res) => {
     }
     console.log('[Callback] Token received, storing...')
     tokenStore.google = tokenJson
-    const redirectUrl = `${process.env.FRONTEND_ORIGIN || 'http://localhost:5173'}?authed=google`
+    const redirectUrl = `${process.env.FRONTEND_ORIGIN || 'http://localhost:5173'}/#settings`
     console.log('[Callback] Redirecting to:', redirectUrl)
     // Simple success response before redirecting
     res.send(`
@@ -222,73 +232,45 @@ app.get('/api/google/picker/session/:sessionId', async (req, res) => {
   }
 })
 
-// Proxy endpoint to fetch Google Calendar events
-app.get('/api/google/calendar', async (req, res) => {
-  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
+// Passes the page's calls on to Google Calendar and ClickUp, with the sign-in added.
+async function pass(req, res, url, authorization) {
+  const query = req.originalUrl.split('?')[1]
   try {
-    const now = new Date().toISOString()
-    const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${encodeURIComponent(now)}&maxResults=10&singleEvents=true&orderBy=startTime`, {
-      headers: { Authorization: `Bearer ${tokenStore.google.access_token}` },
+    const r = await fetch(query ? `${url}?${query}` : url, {
+      method: req.method,
+      headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+      body: ['GET', 'DELETE'].includes(req.method) ? undefined : JSON.stringify(req.body),
     })
-    const data = await r.json()
-    const events = (data.items || []).map((it) => ({ id: it.id, title: it.summary || 'No title', start: it.start?.dateTime || it.start?.date }))
-    res.json(events)
+    res.status(r.status === 204 ? 200 : r.status).type('json').send((await r.text()) || '{}')
   } catch (err) {
-    console.error(err)
-    res.status(500).send({ error: 'failed' })
+    console.error('[Pass]', err)
+    res.status(502).json({ error: 'could not reach the internet' })
   }
+}
+
+app.use('/api/google/calendar', (req, res) => {
+  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
+  pass(req, res, `https://www.googleapis.com/calendar/v3${req.path}`, `Bearer ${tokenStore.google.access_token}`)
 })
 
-// List calendars for the signed-in Google account.
-app.get('/api/google/calendars', async (req, res) => {
-  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
-  try {
-    const r = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', {
-      headers: googleAuthHeaders(),
-    })
-    const data = await r.json()
-    if (!r.ok) return res.status(r.status).json(data)
-    const calendars = (data.items || []).map((it) => ({
-      id: it.id,
-      summary: it.summary || it.id,
-      primary: Boolean(it.primary),
-      accessRole: it.accessRole,
-    }))
-    res.json(calendars)
-  } catch (err) {
-    console.error('[Calendars] List error:', err)
-    res.status(500).send({ error: 'failed' })
-  }
+app.use('/api/clickup', (req, res) => {
+  if (!tokenStore.clickup) return res.status(401).send({ error: 'not authed' })
+  pass(req, res, `https://api.clickup.com/api/v2${req.path}`, `Bearer ${tokenStore.clickup.access_token}`)
 })
 
-// Get upcoming events for a specific calendar.
-app.get('/api/google/calendar/:calendarId/events', async (req, res) => {
-  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
-  try {
-    const { calendarId } = req.params
-    const requestedMax = Number(req.query.maxResults)
-    const maxResults = Number.isFinite(requestedMax)
-      ? Math.max(1, Math.min(20, Math.floor(requestedMax)))
-      : 5
-    const now = new Date().toISOString()
-    const encodedCalId = encodeURIComponent(String(calendarId))
-    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodedCalId}/events?timeMin=${encodeURIComponent(now)}&maxResults=${maxResults}&singleEvents=true&orderBy=startTime`
-    const r = await fetch(url, {
-      headers: googleAuthHeaders(),
-    })
-    const data = await r.json()
-    if (!r.ok) return res.status(r.status).json(data)
-    const events = (data.items || []).map((it) => ({
-      id: it.id,
-      title: it.summary || 'No title',
-      start: it.start?.dateTime || it.start?.date,
-    }))
-    res.json(events)
-  } catch (err) {
-    console.error('[Calendar Events] Fetch error:', err)
-    res.status(500).send({ error: 'failed' })
-  }
-})
+// Stars, recipes and the other things made in the app: one JSON file for each kind.
+const DATA_FOLDER = fileURLToPath(new URL('./data/', import.meta.url))
+
+app.route('/api/store/:name([a-z]+)')
+  .get((req, res) => {
+    const file = `${DATA_FOLDER}${req.params.name}.json`
+    res.type('json').send(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : 'null')
+  })
+  .put((req, res) => {
+    fs.mkdirSync(DATA_FOLDER, { recursive: true })
+    fs.writeFileSync(`${DATA_FOLDER}${req.params.name}.json`, JSON.stringify(req.body))
+    res.json({})
+  })
 
 // --- ClickUp OAuth start ---
 app.get('/auth/clickup', (req, res) => {
@@ -312,26 +294,12 @@ app.get('/auth/clickup/callback', async (req, res) => {
       body: JSON.stringify({ client_id: process.env.CLICKUP_CLIENT_ID, client_secret: process.env.CLICKUP_CLIENT_SECRET, code }),
     })
     const tokenJson = await tokenRes.json()
+    if (!tokenRes.ok) return res.status(tokenRes.status).json(tokenJson)
     tokenStore.clickup = tokenJson
-    res.redirect(`${process.env.FRONTEND_ORIGIN || 'http://localhost:5173'}?authed=clickup`)
+    res.redirect(`${process.env.FRONTEND_ORIGIN || 'http://localhost:5173'}/#settings`)
   } catch (err) {
     console.error(err)
     res.status(500).send('token exchange failed')
-  }
-})
-
-// Proxy endpoint to fetch ClickUp user (example)
-app.get('/api/clickup/user', async (req, res) => {
-  if (!tokenStore.clickup) return res.status(401).send({ error: 'not authed' })
-  try {
-    const r = await fetch('https://api.clickup.com/api/v2/user', {
-      headers: { Authorization: tokenStore.clickup.access_token },
-    })
-    const data = await r.json()
-    res.json(data)
-  } catch (err) {
-    console.error(err)
-    res.status(500).send({ error: 'failed' })
   }
 })
 

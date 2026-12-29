@@ -2,9 +2,11 @@
 # Puts the calendar app on the wall calendar over Wi-Fi, from a Mac on the same network.
 #
 #   ./android/calendar.sh install baird-calendar.apk   install it, then sign in (original app untouched)
-#   ./android/calendar.sh signin                       sign in to Google again, or choose other photos
+#   ./android/calendar.sh signin                       sign in to Google or ClickUp again
 #   ./android/calendar.sh turn landscape               or reverseLandscape, portrait, reversePortrait, auto
 #   ./android/calendar.sh page                         build the page from this folder and show it
+#   ./android/calendar.sh backup                       save the stars, recipes and meals to calendar-backup.json
+#   ./android/calendar.sh restore                      put calendar-backup.json back on the calendar
 #   ./android/calendar.sh keep                         make it the home screen, switch the original off
 #   ./android/calendar.sh undo                         switch the original back on, remove this app
 set -euo pipefail
@@ -13,44 +15,66 @@ CALENDAR="${CALENDAR:-Android.local:5555}"
 APP=com.baird.calendar
 ORIGINAL=com.fujia.calendar
 FOLDER="$(cd "$(dirname "$0")/.." && pwd)"
+BACKUP="$FOLDER/calendar-backup.json"
 PAGE=http://localhost:3000
 
 on_calendar() { adb -s "$CALENDAR" shell -n "$@"; }
 open_app() { on_calendar am start -n "$APP/.MainActivity" "$@"; }
 
 usage() {
-  sed -n '2,10s/^# \{0,1\}//p' "$0"
+  sed -n '2,12s/^# \{0,1\}//p' "$0"
   exit 1
 }
 
-# Opens the calendar's own page on this Mac. Google allows sign-in here, but not on the calendar.
-sign_in() {
-  if [ ! -f "$FOLDER/.env" ]; then
-    echo "There's no .env file in $FOLDER, and the Google sign-in needs its client id and secret."
-    exit 1
-  fi
+# Makes the calendar's own page and data answer at localhost:3000 on this Mac until the script ends.
+connect_page() {
   adb -s "$CALENDAR" forward --remove tcp:3000 2>/dev/null || true
   if curl -s -o /dev/null --max-time 3 "$PAGE"; then
-    echo "Something on this Mac is already using port 3000. Stop it (npm start, or the server) and try again."
-    exit 1
+    echo "Something on this Mac is already using port 3000, like npm run dev:all. Stop it and try again."
+    return 1
   fi
   adb -s "$CALENDAR" forward tcp:3000 tcp:3000
   trap 'adb -s "$CALENDAR" forward --remove tcp:3000' EXIT
+}
 
-  answer="$(grep -E '^(GOOGLE_CLIENT_(ID|SECRET)|WEATHER_(LATITUDE|LONGITUDE))=' "$FOLDER/.env" |
-    curl -s --retry 10 --retry-delay 1 --retry-all-errors \
-      -H 'X-Calendar-Setup: 1' --data-binary @- "$PAGE/setup")" || answer="no answer"
+# curl, trying again while the app on the calendar is still starting.
+ask_calendar() {
+  curl -s -f --retry 10 --retry-delay 1 --retry-all-errors "$@"
+}
+
+# Google allows sign-in on this Mac, but not on the calendar.
+sign_in() {
+  if [ ! -f "$FOLDER/.env" ]; then
+    echo "There's no .env file in $FOLDER, and signing in needs the client ids and secrets in it."
+    exit 1
+  fi
+  connect_page
+
+  answer="$(grep -E '^((GOOGLE|CLICKUP)_CLIENT_(ID|SECRET)|WEATHER_(LATITUDE|LONGITUDE))=' "$FOLDER/.env" |
+    ask_calendar -H 'X-Calendar-Setup: 1' --data-binary @- "$PAGE/setup")" || answer="no answer"
   if [ "$answer" != ok ]; then
     echo "The calendar couldn't take the settings from .env ($answer)."
     echo "Check GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in it, and that the app is open on the calendar."
     exit 1
   fi
 
-  open "$PAGE"
+  open "$PAGE/#settings"
   echo
-  echo "In the browser window that opened, press Google Sign-In, then Choose Photos."
-  read -r -p "When both are done, press Return here. "
+  echo "In the browser window that opened, sign in to Google and ClickUp under Accounts."
+  read -r -p "When both say Signed in, press Return here. "
   open_app --ez reload true
+}
+
+back_up() {
+  open_app && connect_page && ask_calendar -o "$BACKUP.new" "$PAGE/api/store" || return 1
+  if [ "$(cat "$BACKUP.new")" = "{}" ]; then
+    # Nothing made yet, so an older copy is worth more.
+    rm "$BACKUP.new"
+    echo "There's nothing on the calendar to save yet."
+  else
+    mv "$BACKUP.new" "$BACKUP"
+    echo "Saved to $BACKUP"
+  fi
 }
 
 [ $# -gt 0 ] || usage
@@ -79,6 +103,16 @@ case "$1" in
     adb -s "$CALENDAR" push "$FOLDER/dist/." /sdcard/Android/data/com.baird.calendar/files/page
     open_app --ez reload true
     ;;
+  backup)
+    back_up
+    ;;
+  restore)
+    [ -f "$BACKUP" ] || { echo "There's no $BACKUP to put back."; exit 1; }
+    open_app
+    connect_page
+    ask_calendar -o /dev/null -X PUT -H 'X-Calendar: 1' --data-binary "@$BACKUP" "$PAGE/api/store"
+    open_app --ez reload true
+    ;;
   keep)
     open_app --ez home true
     on_calendar cmd package set-home-activity "$APP/.Home"
@@ -86,6 +120,8 @@ case "$1" in
     on_calendar input keyevent KEYCODE_HOME
     ;;
   undo)
+    # Removing the app also removes the stars and recipes in it.
+    back_up || echo "The stars and recipes couldn't be saved first."
     on_calendar pm enable "$ORIGINAL"
     adb -s "$CALENDAR" uninstall "$APP" || echo "$APP was already gone"
     on_calendar input keyevent KEYCODE_HOME

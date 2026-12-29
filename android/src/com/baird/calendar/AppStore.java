@@ -48,4 +48,11 @@ class AppStore implements CalendarServer.Store {
         folder.mkdirs();
         return folder;
     }
+
+    @Override
+    public File dataFolder() {
+        File folder = new File(app.getFilesDir(), "data");
+        folder.mkdirs();
+        return folder;
+    }
 }

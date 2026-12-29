@@ -1,13 +1,23 @@
 # Baird Digital Calendar
 
-This is a small Vite + React scaffold that shows photos (Google Photos Picker API), your Google Calendar events, and ClickUp tasks. The app uses mock data by default. Wire your API credentials into the services to fetch real data.
+A family calendar for a wall display, made with Vite and React.
+
+- **Home**: clock, the next four days of the family Google calendar, weather, and your photos behind it all. Swipe to change the photo.
+- **Calendar**: day, week, month and schedule views of the family Google calendar. Events can be added and changed.
+- **Tasks**: a ClickUp list or view, with a column for each assignee. Finishing a task closes it in ClickUp and earns its stars.
+- **Stars**: star totals, rewards to redeem, and stars given or taken away.
+- **Meals**: recipes, a weekly meal plan, and a shopping list made from it.
+- **Photos**: scan a code to choose photos from Google Photos on your phone.
+- **Settings**: accounts, which calendar and tasks to show, and the people in the family.
+
+A title that starts with someone's letters, like "G: Soccer", belongs to that person in Calendar and Tasks. A ClickUp number field called "Stars" sets what a task is worth.
 
 Getting started
 
 1. Install dependencies: `npm install`
 2. Start the server: `npm run start:server` (listens on port 3000)
 3. Start the frontend: `npm run dev` (listens on port 5173)
-4. Open http://localhost:5173 and click "Sign in with Google"
+4. Open http://localhost:5173 and sign in to Google in Settings
 
 API setup
 
@@ -17,7 +27,7 @@ Google Photos (using Photos Picker API as of March 2025)
 - Enable the **Google Photos Picker API** in the API Library
 - In Credentials, set **Authorized redirect URIs** to `http://localhost:3000/auth/google/callback`
 - Set **Authorized JavaScript origins** to `http://localhost:5173`
-- In the OAuth consent screen, add the scope: `https://www.googleapis.com/auth/photospicker.mediaitems.readonly` (and `https://www.googleapis.com/auth/calendar.readonly` for Calendar)
+- In the OAuth consent screen, add the scope: `https://www.googleapis.com/auth/photospicker.mediaitems.readonly` (and `https://www.googleapis.com/auth/calendar.events` and `https://www.googleapis.com/auth/calendar.calendarlist.readonly` for Calendar)
 - Copy your Client ID and Client Secret to `.env` (or keep them in your `.env.example` if testing locally)
 
 Google Calendar
@@ -35,9 +45,8 @@ Server (OAuth) setup
 1. Copy `.env.example` to `.env` and fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `CLICKUP_CLIENT_ID`, `CLICKUP_CLIENT_SECRET`.
 2. Start the server: `npm run start:server` (listens on port 3000).
 3. Start the frontend: `npm run dev` (listens on port 5173).
-4. Click "Sign in with Google" or "Sign in with ClickUp" in the app. The server exchanges the OAuth code for tokens and stores them in memory (demo only).
-5. Click "Choose Photos" after Google sign-in, pick items in Google Photos, and complete selection.
-6. Photos, Calendar, and Tasks panels will fetch data using the tokens.
+4. Sign in to Google and ClickUp in Settings. The server exchanges the OAuth code for tokens and stores them in memory (demo only).
+5. Open Settings to pick what the Tasks page shows, and Photos to choose photos.
 
 Display customization
 
@@ -50,9 +59,11 @@ Wall calendar
 
 1. Fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`. Set `WEATHER_LATITUDE` and `WEATHER_LONGITUDE` too, since the calendar can't find its own location.
 2. Build the app with `./android/build.sh`.
-3. Run `./android/calendar.sh install android/build/baird-calendar.apk`. It opens the calendar's page on your Mac, where you sign in to Google and choose photos. The calendar's original app stays in place.
-4. On the calendar, tap Choose Calendars.
+3. Run `./android/calendar.sh install android/build/baird-calendar.apk`. It opens the calendar's page on your Mac, where you sign in to Google and ClickUp. The calendar's original app stays in place.
+4. On the calendar, open Settings and pick what the Tasks page shows. The family calendar is found by itself.
 5. When you're happy with it, `./android/calendar.sh keep` makes it the home screen. `./android/calendar.sh undo` brings the original back.
+
+Stars, recipes and meals are kept only on the calendar. `./android/calendar.sh backup` saves a copy to `calendar-backup.json`.
 
 After changing the React code, `./android/calendar.sh page` puts the new page on the calendar without a new app.
 
@@ -63,12 +74,12 @@ The calendar stays signed in only if the Google Cloud project's publishing statu
 Files of interest
 
 - `server/index.js` — Express server handling OAuth code exchange and API proxies
-- `src/services/*` — Fetch functions that call `/api/...` endpoints
-- `src/components/*` — UI components for photos, calendar, and tasks
+- `src/pages/*` — One file for each page
+- `src/lib/google.ts`, `src/lib/clickup.ts` — Calls to Google Calendar and ClickUp, passed on by the server
+- `src/lib/store.ts` — Stars, recipes, people and settings, kept by the server as JSON files
 
 Notes & production readiness
 
-- Tokens are stored in memory; they're lost on server restart. For production, use secure session storage (HTTP-only cookies, encrypted DB, etc.).
+- On the wall calendar, sign-ins are kept. In `server/index.js`, tokens are stored in memory and lost on server restart. For production, use secure session storage (HTTP-only cookies, encrypted DB, etc.).
 - The server proxies API calls so tokens are not exposed to the browser.
-- Implement refresh-token flow for long-lived sessions.
 - Vite proxy (in `vite.config.ts`) forwards `/auth` and `/api` requests to the server at port 3000.

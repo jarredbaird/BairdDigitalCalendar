@@ -2,3 +2,5 @@ node_modules
 dist
 .env
 android/build
+server/data
+calendar-backup.json*
