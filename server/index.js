@@ -1,8 +1,6 @@
 import express from 'express'
 import dotenv from 'dotenv'
 import crypto from 'crypto'
-import path from 'path'
-import { fileURLToPath } from 'url'
 
 dotenv.config()
 
@@ -27,6 +25,15 @@ function isGooglePhotoUrl(value) {
     return false
   }
 }
+
+// Settings the page needs. The wall calendar answers this from its own copy.
+app.get('/api/config', (req, res) => {
+  const number = (value) => (value ? Number(value) : null)
+  res.json({
+    latitude: number(process.env.WEATHER_LATITUDE),
+    longitude: number(process.env.WEATHER_LONGITUDE),
+  })
+})
 
 function randomState() {
   return crypto.randomBytes(16).toString('hex')
@@ -327,8 +334,5 @@ app.get('/api/clickup/user', async (req, res) => {
     res.status(500).send({ error: 'failed' })
   }
 })
-
-// Serve the built app, so one address gives the wall calendar everything.
-app.use(express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist')))
 
 app.listen(PORT, () => console.log(`Auth server listening on http://localhost:${PORT}`))

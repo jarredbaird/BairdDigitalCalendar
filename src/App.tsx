@@ -33,18 +33,6 @@ type WeatherSnapshot = {
   days: WeatherDay[];
 };
 
-const FALLBACK_WEATHER: WeatherSnapshot = {
-  currentTemp: 68,
-  windSpeed: 5,
-  code: 2,
-  days: [
-    { label: "Today", code: 2, tempMax: 72, tempMin: 54, sunrise: "6:08 AM" },
-    { label: "Fri", code: 1, tempMax: 74, tempMin: 56, sunrise: "6:07 AM" },
-    { label: "Sat", code: 3, tempMax: 70, tempMin: 53, sunrise: "6:07 AM" },
-    { label: "Sun", code: 2, tempMax: 71, tempMin: 52, sunrise: "6:06 AM" },
-  ],
-};
-
 function weatherIcon(code: number): string {
   if (code === 0) return "☀️";
   if (code <= 2) return "🌤️";
@@ -54,6 +42,14 @@ function weatherIcon(code: number): string {
   if (code <= 82) return "🌦️";
   if (code <= 99) return "⛈️";
   return "☁️";
+}
+
+function isPlaceholder(photos: string[]): boolean {
+  return photos.every((url) => url.includes("picsum.photos"));
+}
+
+function sameList(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((item, idx) => item === b[idx]);
 }
 
 function toTimeLabel(dateInput: string): string {
@@ -85,7 +81,8 @@ export default function App() {
   const [calendarPickerPending, setCalendarPickerPending] = useState(false);
   const [calendarPickerMessage, setCalendarPickerMessage] =
     useState<string>("");
-  const [weather, setWeather] = useState<WeatherSnapshot>(FALLBACK_WEATHER);
+  const [calendarProblem, setCalendarProblem] = useState("");
+  const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const [showPanels, setShowPanels] = useState(true);
   const inactivityTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -101,12 +98,21 @@ export default function App() {
     const savedSessionId = localStorage.getItem("googlePickerSessionId");
     if (savedSessionId) setPickerSessionId(savedSessionId);
 
-    // Try loading photos from the most recent picker session.
-    fetchPhotos(savedSessionId || undefined).then((photos) => {
-      if (photos.length > 0) {
-        setBackgroundPhotos(photos);
-      }
-    });
+    // Try loading photos from the most recent picker session. Look again now and
+    // then, since the wall calendar's photos are chosen from a computer.
+    const loadPhotos = async () => {
+      const photos = await fetchPhotos(
+        localStorage.getItem("googlePickerSessionId") || undefined,
+      );
+      setBackgroundPhotos((prev) =>
+        prev.length > 0 && (isPlaceholder(photos) || sameList(prev, photos)) ?
+          prev
+        : photos,
+      );
+    };
+    loadPhotos();
+    const refresh = setInterval(loadPhotos, 5 * 60 * 1000);
+    return () => clearInterval(refresh);
   }, []);
 
   useEffect(() => {
@@ -168,6 +174,16 @@ export default function App() {
       JSON.stringify(selectedCalendarIds),
     );
 
+    // After a restart only the ids are known, so ask for the names once.
+    let named = calendarList.length > 0;
+    const loadCalendarNames = async () => {
+      if (named) return;
+      const r = await fetch("/api/google/calendars");
+      if (!r.ok) return;
+      setCalendarList(await r.json());
+      named = true;
+    };
+
     const loadCalendarEvents = async () => {
       try {
         const pairs = await Promise.all(
@@ -175,6 +191,7 @@ export default function App() {
             const r = await fetch(
               `/api/google/calendar/${encodeURIComponent(calendarId)}/events?maxResults=5`,
             );
+            if (r.status === 401) throw new Error("signed out");
             if (!r.ok) throw new Error("calendar events unavailable");
             const data = await r.json();
             return [calendarId, Array.isArray(data) ? data : []] as const;
@@ -185,30 +202,15 @@ export default function App() {
           nextState[calendarId] = items;
         }
         setEventsByCalendar(nextState);
-      } catch {
-        const base = new Date();
-        const fallbackEvents: CalendarEvent[] = [
-          {
-            id: "demo-1",
-            title: "Planning Session",
-            start: new Date(base.getTime() + 30 * 60 * 1000).toISOString(),
-          },
-          {
-            id: "demo-2",
-            title: "Pickup",
-            start: new Date(base.getTime() + 2 * 60 * 60 * 1000).toISOString(),
-          },
-          {
-            id: "demo-3",
-            title: "Dinner",
-            start: new Date(base.getTime() + 5 * 60 * 60 * 1000).toISOString(),
-          },
-        ];
-        const nextState: Record<string, CalendarEvent[]> = {};
-        for (const calendarId of selectedCalendarIds) {
-          nextState[calendarId] = fallbackEvents;
-        }
-        setEventsByCalendar(nextState);
+        setCalendarProblem("");
+        await loadCalendarNames();
+      } catch (err: any) {
+        // Keep the last events shown, and say why they may be old.
+        setCalendarProblem(
+          err?.message === "signed out" ?
+            "Sign in to Google to see new events."
+          : "Can't reach Google Calendar. Trying again.",
+        );
       }
     };
 
@@ -219,6 +221,7 @@ export default function App() {
 
   useEffect(() => {
     let latest: { latitude: number; longitude: number } | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
 
     const loadWeather = async () => {
       if (!latest) return;
@@ -256,40 +259,50 @@ export default function App() {
         });
 
         setWeather({
-          currentTemp: Math.round(
-            data?.current?.temperature_2m ?? FALLBACK_WEATHER.currentTemp,
-          ),
-          windSpeed: Math.round(
-            data?.current?.wind_speed_10m ?? FALLBACK_WEATHER.windSpeed,
-          ),
-          code: data?.current?.weather_code ?? FALLBACK_WEATHER.code,
-          days: days.length > 0 ? days : FALLBACK_WEATHER.days,
+          currentTemp: Math.round(data.current.temperature_2m),
+          windSpeed: Math.round(data.current.wind_speed_10m),
+          code: data.current.weather_code,
+          days,
         });
       } catch {
-        // Keep the last weather shown and try again at the next refresh.
+        // Keep the last weather shown. The network may not be up yet.
+        clearTimeout(retry);
+        retry = setTimeout(loadWeather, 60 * 1000);
       }
     };
 
     const refresh = setInterval(loadWeather, 30 * 60 * 1000);
 
-    // A wall calendar has no location of its own, so it can be set in .env.
-    const latitude = parseFloat(import.meta.env.VITE_WEATHER_LATITUDE);
-    const longitude = parseFloat(import.meta.env.VITE_WEATHER_LONGITUDE);
-    if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
-      latest = { latitude, longitude };
-      loadWeather();
-    } else if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          latest = position.coords;
+    const findLocation = async () => {
+      // A wall calendar has no location of its own, so it can be set in .env.
+      try {
+        const r = await fetch("/api/config");
+        const { latitude, longitude } = await r.json();
+        if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+          latest = { latitude, longitude };
           loadWeather();
-        },
-        () => {},
-        { enableHighAccuracy: false, timeout: 8000 },
-      );
-    }
+          return;
+        }
+      } catch {
+        // Ask the browser instead.
+      }
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (position) => {
+            latest = position.coords;
+            loadWeather();
+          },
+          () => {},
+          { enableHighAccuracy: false, timeout: 8000 },
+        );
+      }
+    };
+    findLocation();
 
-    return () => clearInterval(refresh);
+    return () => {
+      clearInterval(refresh);
+      clearTimeout(retry);
+    };
   }, []);
 
   // Rotate photos at configurable intervals (default 60 seconds).
@@ -363,12 +376,12 @@ export default function App() {
     }
   };
 
-  const currentPhoto = backgroundPhotos[currentPhotoIdx] || "";
+  const currentPhoto =
+    backgroundPhotos[currentPhotoIdx] || backgroundPhotos[0] || "";
   const previousPhoto =
     previousPhotoIdx !== null ? backgroundPhotos[previousPhotoIdx] || "" : "";
   const isUsingPlaceholders =
-    backgroundPhotos.length > 0 &&
-    backgroundPhotos.every((url) => url.includes("picsum.photos"));
+    backgroundPhotos.length > 0 && isPlaceholder(backgroundPhotos);
 
   const selectedCalendars = selectedCalendarIds
     .map((id) => calendarList.find((c) => c.id === id) || { id, summary: id })
@@ -581,31 +594,41 @@ export default function App() {
           </section>
 
           <section className="weather-strip glass">
-            <div className="weather-current">
-              <div className="weather-temp">
-                <span>{weatherIcon(weather.code)}</span> {weather.currentTemp}°
-              </div>
-              <div className="weather-stats">
-                <div className="weather-stat">Wind {weather.windSpeed} mph</div>
-                <div className="weather-stat">
-                  Sunrise {weather.days[0]?.sunrise || "--"}
-                </div>
-              </div>
-            </div>
-
-            <div className="weather-days">
-              {weather.days.map((d, idx) => (
-                <div className="weather-day" key={`${d.label}-${idx}`}>
-                  <div className="weather-label">{d.label}</div>
-                  <div className="weather-icon">{weatherIcon(d.code)}</div>
-                  <div className="weather-range">
-                    <span>{d.tempMax}°</span> {d.tempMin}°
+            {weather ?
+              <>
+                <div className="weather-current">
+                  <div className="weather-temp">
+                    <span>{weatherIcon(weather.code)}</span> {weather.currentTemp}°
+                  </div>
+                  <div className="weather-stats">
+                    <div className="weather-stat">Wind {weather.windSpeed} mph</div>
+                    <div className="weather-stat">
+                      Sunrise {weather.days[0]?.sunrise || "--"}
+                    </div>
                   </div>
                 </div>
-              ))}
-            </div>
+
+                <div className="weather-days">
+                  {weather.days.map((d, idx) => (
+                    <div className="weather-day" key={`${d.label}-${idx}`}>
+                      <div className="weather-label">{d.label}</div>
+                      <div className="weather-icon">{weatherIcon(d.code)}</div>
+                      <div className="weather-range">
+                        <span>{d.tempMax}°</span> {d.tempMin}°
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            : <p className="empty-day">Waiting for the weather</p>}
           </section>
         </main>
+
+        {calendarProblem && (
+          <p className="picker-message picker-message-dashboard">
+            {calendarProblem}
+          </p>
+        )}
 
         {pickerMessage && (
           <p className="picker-message picker-message-dashboard">

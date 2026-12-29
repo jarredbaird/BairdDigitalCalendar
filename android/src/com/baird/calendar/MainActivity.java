@@ -2,12 +2,12 @@ package com.baird.calendar;
 
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.view.View;
@@ -19,15 +19,20 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+import java.io.IOException;
 
 /**
- * Shows the calendar web page full screen. Set up over adb with extras that are remembered:
- *   --es url http://192.168.1.20:3000     the page to show
+ * Shows the calendar page full screen, from the server inside this app. Set up over adb:
  *   --es orientation landscape            or reverseLandscape, portrait, reversePortrait, auto
  *   --ez home true                        offer this app as the home screen (false to undo)
+ *   --ez reload true                      show the page again, after a new one was copied here
  */
 public class MainActivity extends Activity {
+    private static final int PORT = 3000;
+    private static final String PAGE = "http://localhost:" + PORT + "/";
     private static final int RETRY_MS = 10000;
+
+    private static CalendarServer server;
 
     private final Handler handler = new Handler();
     private final Runnable reload = new Runnable() {
@@ -68,23 +73,15 @@ public class MainActivity extends Activity {
         if (readExtras(intent)) load();
     }
 
-    /** Saves any settings sent with the intent. Returns true if there were some. */
+    /** Follows any settings sent with the intent. Returns true if the page should load again. */
     private boolean readExtras(Intent intent) {
-        SharedPreferences.Editor editor = settings.edit();
-        boolean changed = false;
-        for (String key : new String[] {"url", "orientation"}) {
-            String value = intent.getStringExtra(key);
-            if (value != null) {
-                editor.putString(key, value);
-                changed = true;
-            }
-        }
-        editor.apply();
+        String turned = intent.getStringExtra("orientation");
+        if (turned != null) settings.edit().putString("orientation", turned).apply();
         if (intent.hasExtra("home")) {
             setHome(intent.getBooleanExtra("home", false));
         }
         setRequestedOrientation(orientation(settings.getString("orientation", "auto")));
-        return changed;
+        return intent.getBooleanExtra("reload", false);
     }
 
     private ComponentName homeAlias() {
@@ -122,12 +119,33 @@ public class MainActivity extends Activity {
     private void load() {
         handler.removeCallbacks(reload);
         failed = false;
-        String url = settings.getString("url", null);
-        if (url == null) {
-            showMessage("Set the calendar's address from your computer.");
-        } else {
-            web.loadUrl(url);
+        // Android doesn't allow network work on the thread that draws the screen.
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean started = startServer(getApplicationContext());
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isDestroyed()) return;
+                        if (started) web.loadUrl(PAGE);
+                        else retryLater();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private static synchronized boolean startServer(Context app) {
+        if (server != null) return true;
+        CalendarServer starting = new CalendarServer(new AppStore(app), PORT);
+        try {
+            starting.start();
+        } catch (IOException e) {
+            return false;
         }
+        server = starting;
+        return true;
     }
 
     private void showMessage(String text) {
@@ -142,7 +160,7 @@ public class MainActivity extends Activity {
     private void retryLater() {
         if (failed) return;
         failed = true;
-        showMessage("Looking for the calendar's computer. This keeps trying by itself.");
+        showMessage("The calendar can't start yet. This keeps trying by itself.");
         handler.postDelayed(reload, RETRY_MS);
     }
 
@@ -174,10 +192,10 @@ public class MainActivity extends Activity {
     private class PageClient extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, String url) {
-            String home = Uri.parse(settings.getString("url", "")).getAuthority();
-            if (home != null && home.equals(Uri.parse(url).getAuthority())) return false;
+            if (url.startsWith(PAGE)) return false;
             // Google refuses sign-in inside an app like this one.
-            Toast.makeText(MainActivity.this, "Sign in from your computer instead.",
+            Toast.makeText(MainActivity.this,
+                    "Do this from your computer: run android/calendar.sh signin",
                     Toast.LENGTH_LONG).show();
             return true;
         }

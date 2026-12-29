@@ -48,8 +48,10 @@ export async function fetchPhotos(sessionId?: string): Promise<string[]> {
     const urls = await r.json();
     if (Array.isArray(urls) && urls.length > 0) {
       console.log(`[Photos] Loaded ${urls.length} photos from session`);
-      // Convert direct Google URLs to proxy URLs for auth
+      // Convert direct Google URLs to proxy URLs for auth. The wall calendar
+      // already answers with its own copies, which need no change.
       const proxiedUrls = urls.map((url) => {
+        if (url.startsWith("/")) return url;
         const encoded = btoa(url);
         return `/api/proxy/photo?url=${encodeURIComponent(encoded)}`;
       });

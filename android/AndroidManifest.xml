@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.baird.calendar"
-    android:versionCode="1"
-    android:versionName="1.0">
+    android:versionCode="2"
+    android:versionName="1.1">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="29" />
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Cleartext, because the calendar page comes from a computer on the home network. -->
+    <!-- Cleartext, because the page comes from the server inside this app, over http://localhost. -->
     <application
         android:allowBackup="false"
         android:icon="@android:drawable/ic_menu_my_calendar"

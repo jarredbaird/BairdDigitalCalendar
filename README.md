@@ -46,15 +46,19 @@ Display customization
 
 Wall calendar
 
-The app runs on an Android wall calendar (built for: Android 10, WebView 74, 1920x1080). A computer at home serves the page, and a small full-screen app in `android/` shows it.
+`android/` holds a full-screen app for an Android wall calendar (built for: Android 10, WebView 74, 1920x1080). The page and a small copy of the server run inside it, so no computer has to stay on.
 
-1. Set `VITE_WEATHER_LATITUDE` and `VITE_WEATHER_LONGITUDE` in `.env`, since the calendar can't find its own location.
-2. On the computer, run `npm start`. It builds the app and serves it on port 3000 to your home network.
-3. Open http://localhost:3000 on that computer and sign in with Google there. Google doesn't allow sign-in on the calendar itself.
-4. Build the Android app with `./android/build.sh`, then run `./android/calendar.sh install android/build/baird-calendar.apk`. The calendar's original app stays in place.
+1. Fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`. Set `WEATHER_LATITUDE` and `WEATHER_LONGITUDE` too, since the calendar can't find its own location.
+2. Build the app with `./android/build.sh`.
+3. Run `./android/calendar.sh install android/build/baird-calendar.apk`. It opens the calendar's page on your Mac, where you sign in to Google and choose photos. The calendar's original app stays in place.
+4. On the calendar, tap Choose Calendars.
 5. When you're happy with it, `./android/calendar.sh keep` makes it the home screen. `./android/calendar.sh undo` brings the original back.
 
-Anyone on your home network can open the page while the server is running.
+After changing the React code, `./android/calendar.sh page` puts the new page on the calendar without a new app.
+
+The calendar stays signed in only if the Google Cloud project's publishing status is "In production". While it says "Testing", Google ends each sign-in after 7 days.
+
+`android/src/.../CalendarServer.java` answers the same `/api` calls as `server/index.js`, so change both when you add one.
 
 Files of interest
 
