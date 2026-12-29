@@ -1,3 +1,9 @@
+/*
+ * The wall calendar runs Chrome 74. Where a size uses clamp(), min() or cqi, a
+ * plain vw size comes first for it. Flex gap isn't supported there either, so
+ * spaced layouts use grid.
+ */
+
 :root {
   --gap: 16px;
   --pad: 20px;
@@ -34,7 +40,10 @@ body {
 
 .bg-layer {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background-size: cover;
   background-position: center;
   background-attachment: fixed;
@@ -74,7 +83,10 @@ body {
 
 .app-overlay {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background: linear-gradient(
     to bottom,
     rgba(10, 14, 24, 0.18),
@@ -106,12 +118,19 @@ body {
   backdrop-filter: none;
 }
 
+@supports not (backdrop-filter: blur(1px)) {
+  :root {
+    --glass-bg: rgba(14, 20, 31, 0.6);
+  }
+}
+
 /* Buttons and calendar picker */
 
 .utility-controls {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
   gap: 8px;
-  justify-content: flex-end;
+  justify-content: end;
   transition: opacity 0.6s ease;
 }
 
@@ -133,7 +152,8 @@ body {
   top: calc(var(--pad) + 48px);
   right: var(--pad);
   z-index: 3;
-  width: min(380px, calc(100% - 2 * var(--pad)));
+  width: 380px;
+  max-width: calc(100% - 2 * var(--pad));
   max-height: calc(100% - 2 * var(--pad) - 48px);
   overflow: auto;
   padding: 16px;
@@ -152,7 +172,6 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
 }
 
 .calendar-picker-title {
@@ -176,14 +195,15 @@ body {
 .calendar-option {
   display: flex;
   align-items: center;
-  gap: 10px;
   min-height: 40px;
   font-size: 16px;
+  word-break: break-word;
   overflow-wrap: anywhere;
 }
 
 .calendar-option input {
   flex: none;
+  margin: 0 10px 0 0;
   width: 18px;
   height: 18px;
 }
@@ -196,6 +216,7 @@ body {
 
 .dashboard {
   display: grid;
+  grid-template-columns: 20vw minmax(0, 1fr);
   grid-template-columns: clamp(220px, 20vw, 440px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   gap: var(--gap);
@@ -207,25 +228,24 @@ body {
 
 /*
  * Clock text is sized from the pane's own width (cqi), so it can't outgrow the
- * pane. The first font-size in each pair is for browsers without container
- * queries (before Chrome 105 / Safari 16).
+ * pane. The font-sizes before it are for browsers without container queries.
  */
 
 .clock-block {
   container-type: inline-size;
   padding: 20px 16px 16px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
   gap: 16px;
 }
 
 .clock-time {
   display: flex;
   align-items: baseline;
-  gap: 0.08em;
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  font-size: 4.2vw;
   font-size: clamp(44px, 4.2vw, 84px);
   font-size: min(28cqi, 120px);
 }
@@ -236,22 +256,26 @@ body {
 }
 
 .clock-time small {
+  margin-left: 0.22em;
   font-size: 0.36em;
   color: var(--text-muted);
 }
 
 .clock-day {
   line-height: 1.2;
+  word-break: break-word;
   overflow-wrap: anywhere;
 }
 
 .clock-date {
+  font-size: 2.2vw;
   font-size: clamp(26px, 2.2vw, 44px);
   font-size: min(15cqi, 56px);
   font-weight: 400;
 }
 
 .clock-subdate {
+  font-size: 1.7vw;
   font-size: clamp(20px, 1.7vw, 34px);
   font-size: min(11.5cqi, 42px);
   font-weight: 300;
@@ -259,7 +283,7 @@ body {
 }
 
 .photo-source-inline {
-  margin-top: auto;
+  align-self: end;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -288,6 +312,7 @@ body {
   margin: 0 0 14px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--hairline);
+  font-size: 1.45vw;
   font-size: clamp(18px, 1.45vw, 32px);
   font-weight: 500;
   line-height: 1.25;
@@ -300,8 +325,8 @@ body {
   list-style: none;
   padding: 0;
   margin: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  align-content: start;
   gap: 14px;
   min-height: 0;
   overflow: auto;
@@ -313,24 +338,25 @@ body {
 }
 
 .day-column li {
-  flex: none;
   border-left: 3px solid var(--accent);
   padding-left: 10px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 2px;
 }
 
 .event-time {
   color: var(--text-muted);
+  font-size: 0.9vw;
   font-size: clamp(14px, 0.9vw, 20px);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
 .event-title {
+  font-size: 1.3vw;
   font-size: clamp(18px, 1.3vw, 30px);
   line-height: 1.25;
+  word-break: break-word;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -341,6 +367,7 @@ body {
 .empty-day {
   margin: 0;
   color: var(--text-muted);
+  font-size: 1.1vw;
   font-size: clamp(16px, 1.1vw, 24px);
   line-height: 1.4;
 }
@@ -358,12 +385,15 @@ body {
 }
 
 .weather-current {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: start;
   align-items: center;
   gap: 20px;
 }
 
 .weather-temp {
+  font-size: 3.4vw;
   font-size: clamp(40px, 3.4vw, 76px);
   font-weight: 300;
   line-height: 1;
@@ -376,6 +406,7 @@ body {
 
 .weather-stat {
   color: var(--text-muted);
+  font-size: 0.95vw;
   font-size: clamp(14px, 0.95vw, 20px);
   line-height: 1.5;
   white-space: nowrap;
@@ -389,6 +420,7 @@ body {
 
 .weather-day {
   text-align: center;
+  font-size: 1.1vw;
   font-size: clamp(16px, 1.1vw, 24px);
   line-height: 1.3;
   color: var(--text-muted);
@@ -426,17 +458,16 @@ body {
 
 /* Portrait displays and narrow windows: the clock becomes a banner on top */
 
-@media (orientation: portrait), (max-width: 980px) {
+@media (orientation: portrait), (max-width: 900px) {
   .dashboard {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
 
   .clock-block {
-    flex-direction: row;
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: none;
     align-items: center;
-    justify-content: space-between;
     padding: 16px 20px;
   }
 
@@ -460,7 +491,7 @@ body {
   }
 
   .photo-source-inline {
-    flex-basis: 100%;
+    grid-column: 1 / -1;
   }
 
   .weekly-grid {
@@ -476,33 +507,39 @@ body {
   }
 
   .day-column h2 {
+    font-size: 2.4vw;
     font-size: clamp(20px, 2.4vw, 32px);
   }
 
   .event-time {
+    font-size: 1.6vw;
     font-size: clamp(14px, 1.6vw, 20px);
   }
 
   .event-title {
+    font-size: 2.2vw;
     font-size: clamp(18px, 2.2vw, 30px);
   }
 
   .weather-temp {
+    font-size: 5.5vw;
     font-size: clamp(36px, 5.5vw, 76px);
   }
 
   .weather-stat {
+    font-size: 1.6vw;
     font-size: clamp(13px, 1.6vw, 20px);
   }
 
   .weather-day {
+    font-size: 1.8vw;
     font-size: clamp(15px, 1.8vw, 24px);
   }
 }
 
 /* Too small to fit everything on one screen: let the page scroll */
 
-@media (max-width: 980px) and (orientation: landscape), (max-width: 640px) {
+@media (max-width: 900px) and (orientation: landscape), (max-width: 640px) {
   .app-overlay {
     overflow: auto;
   }
@@ -528,8 +565,8 @@ body {
   }
 
   .utility-controls {
-    justify-content: center;
-    flex-wrap: wrap;
+    grid-auto-flow: row;
+    justify-content: stretch;
   }
 
   .calendar-picker {

@@ -218,61 +218,78 @@ export default function App() {
   }, [selectedCalendarIds]);
 
   useEffect(() => {
-    if (!navigator.geolocation) return;
+    let latest: { latitude: number; longitude: number } | null = null;
 
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        try {
-          const { latitude, longitude } = position.coords;
-          const url =
-            `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
-            "&current=temperature_2m,weather_code,wind_speed_10m" +
-            "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise" +
-            "&forecast_days=4&timezone=auto";
+    const loadWeather = async () => {
+      if (!latest) return;
+      try {
+        const url =
+          `https://api.open-meteo.com/v1/forecast?latitude=${latest.latitude}&longitude=${latest.longitude}` +
+          "&current=temperature_2m,weather_code,wind_speed_10m" +
+          "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise" +
+          "&temperature_unit=fahrenheit&wind_speed_unit=mph" +
+          "&forecast_days=4&timezone=auto";
 
-          const r = await fetch(url);
-          if (!r.ok) throw new Error("weather unavailable");
-          const data = await r.json();
+        const r = await fetch(url);
+        if (!r.ok) throw new Error("weather unavailable");
+        const data = await r.json();
 
-          const dailyDates: string[] = data?.daily?.time || [];
-          const dailyCodes: number[] = data?.daily?.weather_code || [];
-          const dailyMax: number[] = data?.daily?.temperature_2m_max || [];
-          const dailyMin: number[] = data?.daily?.temperature_2m_min || [];
-          const dailySunrise: string[] = data?.daily?.sunrise || [];
+        const dailyDates: string[] = data?.daily?.time || [];
+        const dailyCodes: number[] = data?.daily?.weather_code || [];
+        const dailyMax: number[] = data?.daily?.temperature_2m_max || [];
+        const dailyMin: number[] = data?.daily?.temperature_2m_min || [];
+        const dailySunrise: string[] = data?.daily?.sunrise || [];
 
-          const days = dailyDates.map((dateStr, idx) => {
-            const d = new Date(dateStr);
-            return {
-              label:
-                idx === 0 ? "Today" : (
-                  d.toLocaleDateString([], { weekday: "short" })
-                ),
-              code: dailyCodes[idx] ?? 2,
-              tempMax: Math.round(dailyMax[idx] ?? 0),
-              tempMin: Math.round(dailyMin[idx] ?? 0),
-              sunrise: formatSunrise(dailySunrise[idx] || ""),
-            };
-          });
+        const days = dailyDates.map((dateStr, idx) => {
+          // Without a time, the date is read as UTC and lands a day early here.
+          const d = new Date(`${dateStr}T00:00`);
+          return {
+            label:
+              idx === 0 ? "Today" : (
+                d.toLocaleDateString([], { weekday: "short" })
+              ),
+            code: dailyCodes[idx] ?? 2,
+            tempMax: Math.round(dailyMax[idx] ?? 0),
+            tempMin: Math.round(dailyMin[idx] ?? 0),
+            sunrise: formatSunrise(dailySunrise[idx] || ""),
+          };
+        });
 
-          setWeather({
-            currentTemp: Math.round(
-              data?.current?.temperature_2m ?? FALLBACK_WEATHER.currentTemp,
-            ),
-            windSpeed: Math.round(
-              data?.current?.wind_speed_10m ?? FALLBACK_WEATHER.windSpeed,
-            ),
-            code: data?.current?.weather_code ?? FALLBACK_WEATHER.code,
-            days: days.length > 0 ? days : FALLBACK_WEATHER.days,
-          });
-        } catch {
-          setWeather(FALLBACK_WEATHER);
-        }
-      },
-      () => {
-        setWeather(FALLBACK_WEATHER);
-      },
-      { enableHighAccuracy: false, timeout: 8000 },
-    );
+        setWeather({
+          currentTemp: Math.round(
+            data?.current?.temperature_2m ?? FALLBACK_WEATHER.currentTemp,
+          ),
+          windSpeed: Math.round(
+            data?.current?.wind_speed_10m ?? FALLBACK_WEATHER.windSpeed,
+          ),
+          code: data?.current?.weather_code ?? FALLBACK_WEATHER.code,
+          days: days.length > 0 ? days : FALLBACK_WEATHER.days,
+        });
+      } catch {
+        // Keep the last weather shown and try again at the next refresh.
+      }
+    };
+
+    const refresh = setInterval(loadWeather, 30 * 60 * 1000);
+
+    // A wall calendar has no location of its own, so it can be set in .env.
+    const latitude = parseFloat(import.meta.env.VITE_WEATHER_LATITUDE);
+    const longitude = parseFloat(import.meta.env.VITE_WEATHER_LONGITUDE);
+    if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+      latest = { latitude, longitude };
+      loadWeather();
+    } else if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          latest = position.coords;
+          loadWeather();
+        },
+        () => {},
+        { enableHighAccuracy: false, timeout: 8000 },
+      );
+    }
+
+    return () => clearInterval(refresh);
   }, []);
 
   // Rotate photos at configurable intervals (default 60 seconds).
@@ -437,12 +454,9 @@ export default function App() {
     }
   };
 
-  const timeMain = now.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-  const seconds = String(now.getSeconds()).padStart(2, "0");
+  const twoDigits = (n: number) => String(n).padStart(2, "0");
+  const timeMain = `${twoDigits(now.getHours())}:${twoDigits(now.getMinutes())}`;
+  const seconds = twoDigits(now.getSeconds());
   const weekday = now.toLocaleDateString([], { weekday: "long" });
   const monthDay = now.toLocaleDateString([], {
     month: "long",

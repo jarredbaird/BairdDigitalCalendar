@@ -1,6 +1,8 @@
 import express from 'express'
 import dotenv from 'dotenv'
 import crypto from 'crypto'
+import path from 'path'
+import { fileURLToPath } from 'url'
 
 dotenv.config()
 
@@ -14,6 +16,16 @@ const tokenStore = {}
 
 function googleAuthHeaders() {
   return { Authorization: `Bearer ${tokenStore.google.access_token}` }
+}
+
+// The proxy adds the Google token, so it may only call Google's photo servers.
+function isGooglePhotoUrl(value) {
+  try {
+    const { protocol, hostname } = new URL(value)
+    return protocol === 'https:' && hostname.endsWith('.googleusercontent.com')
+  } catch {
+    return false
+  }
 }
 
 function randomState() {
@@ -137,7 +149,8 @@ app.get('/api/proxy/photo', async (req, res) => {
     const { url } = req.query
     if (!url) return res.status(400).send({ error: 'missing url' })
     
-    const decodedUrl = Buffer.from(url, 'base64').toString('utf-8')
+    const decodedUrl = Buffer.from(String(url), 'base64').toString('utf-8')
+    if (!isGooglePhotoUrl(decodedUrl)) return res.status(400).send({ error: 'not a Google Photos url' })
     console.log('[Proxy] Fetching photo:', decodedUrl.substring(0, 80))
     
     const photoRes = await fetch(decodedUrl, {
@@ -314,5 +327,8 @@ app.get('/api/clickup/user', async (req, res) => {
     res.status(500).send({ error: 'failed' })
   }
 })
+
+// Serve the built app, so one address gives the wall calendar everything.
+app.use(express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist')))
 
 app.listen(PORT, () => console.log(`Auth server listening on http://localhost:${PORT}`))

@@ -44,6 +44,18 @@ Display customization
 - Background slideshow interval can be configured with `VITE_SLIDESHOW_INTERVAL_MS` in `.env`.
 - Default is `60000` (1 minute).
 
+Wall calendar
+
+The app runs on an Android wall calendar (built for: Android 10, WebView 74, 1920x1080). A computer at home serves the page, and a small full-screen app in `android/` shows it.
+
+1. Set `VITE_WEATHER_LATITUDE` and `VITE_WEATHER_LONGITUDE` in `.env`, since the calendar can't find its own location.
+2. On the computer, run `npm start`. It builds the app and serves it on port 3000 to your home network.
+3. Open http://localhost:3000 on that computer and sign in with Google there. Google doesn't allow sign-in on the calendar itself.
+4. Build the Android app with `./android/build.sh`, then run `./android/calendar.sh install android/build/baird-calendar.apk`. The calendar's original app stays in place.
+5. When you're happy with it, `./android/calendar.sh keep` makes it the home screen. `./android/calendar.sh undo` brings the original back.
+
+Anyone on your home network can open the page while the server is running.
+
 Files of interest
 
 - `server/index.js` — Express server handling OAuth code exchange and API proxies
