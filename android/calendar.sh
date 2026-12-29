@@ -29,17 +29,22 @@ usage() {
 # Makes the calendar's own page and data answer at localhost:3000 on this Mac until the script ends.
 connect_page() {
   adb -s "$CALENDAR" forward --remove tcp:3000 2>/dev/null || true
-  if curl -s -o /dev/null --max-time 3 "$PAGE"; then
-    echo "Something on this Mac is already using port 3000, like npm run dev:all. Stop it and try again."
+  # Asks which program holds the port, since a paused server holds it without answering.
+  local holder
+  holder="$(lsof -nP -iTCP:3000 -sTCP:LISTEN | awk 'NR > 1 { print $1, $2; exit }' || true)"
+  if [ -n "$holder" ]; then
+    echo "Another program on this Mac is using port 3000: ${holder% *} (process ${holder#* })."
+    echo "Stop it where it's running, or with: kill -9 ${holder#* }"
+    echo "Then run this again."
     return 1
   fi
   adb -s "$CALENDAR" forward tcp:3000 tcp:3000
   trap 'adb -s "$CALENDAR" forward --remove tcp:3000' EXIT
 }
 
-# curl, trying again while the app on the calendar is still starting.
+# curl, trying again while the app on the calendar is still starting. Says why if it gives up.
 ask_calendar() {
-  curl -s -f --retry 10 --retry-delay 1 --retry-all-errors "$@"
+  curl -sS -f --max-time 10 --retry 5 --retry-delay 1 --retry-all-errors --retry-max-time 30 "$@"
 }
 
 # Google allows sign-in on this Mac, but not on the calendar.
@@ -50,6 +55,7 @@ sign_in() {
   fi
   connect_page
 
+  echo "Sending the settings in .env to the calendar..."
   answer="$(grep -E '^((GOOGLE|CLICKUP)_CLIENT_(ID|SECRET)|WEATHER_(LATITUDE|LONGITUDE))=' "$FOLDER/.env" |
     ask_calendar -H 'X-Calendar-Setup: 1' --data-binary @- "$PAGE/setup")" || answer="no answer"
   if [ "$answer" != ok ]; then
@@ -58,9 +64,10 @@ sign_in() {
     exit 1
   fi
 
-  open "$PAGE/#settings"
+  open "$PAGE/#settings" || true
   echo
-  echo "In the browser window that opened, sign in to Google and ClickUp under Accounts."
+  echo "Your browser should now show $PAGE/#settings. If it doesn't, open that address yourself."
+  echo "Sign in to Google and ClickUp there, under Accounts."
   read -r -p "When both say Signed in, press Return here. "
   open_app --ez reload true
 }
