@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-import { api } from "../lib/api";
 import {
   addDays,
   dayLabel,
@@ -11,22 +9,8 @@ import {
 import { eventsOnDay } from "../lib/google";
 import { useEvents, useNow } from "../lib/hooks";
 import { personOfTitle, withoutPrefix } from "../lib/people";
-import { peopleDoc, settingsDoc, useDoc } from "../lib/store";
-
-type WeatherDay = {
-  label: string;
-  code: number;
-  tempMax: number;
-  tempMin: number;
-  sunrise: string;
-};
-
-type Weather = {
-  currentTemp: number;
-  windSpeed: number;
-  code: number;
-  days: WeatherDay[];
-};
+import { peopleDoc, settingsDoc, shownCalendars, useDoc } from "../lib/store";
+import { useWeather } from "../lib/weather";
 
 const HOME_DAYS = 4;
 
@@ -39,77 +23,6 @@ function weatherIcon(code: number): string {
   if (code <= 82) return "🌦️";
   if (code <= 99) return "⛈️";
   return "☁️";
-}
-
-async function fetchWeather(latitude: number, longitude: number) {
-  const r = await fetch(
-    `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
-      "&current=temperature_2m,weather_code,wind_speed_10m" +
-      "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise" +
-      "&temperature_unit=fahrenheit&wind_speed_unit=mph" +
-      "&forecast_days=4&timezone=auto",
-  );
-  if (!r.ok) throw new Error("weather unavailable");
-  const { current, daily } = await r.json();
-  const days: WeatherDay[] = daily.time.map((date: string, idx: number) => ({
-    // Without a time, the date is read as UTC and lands a day early here.
-    label:
-      idx === 0 ? "Today" : (
-        dayLabel(new Date(`${date}T00:00`), { weekday: "short" })
-      ),
-    code: daily.weather_code[idx],
-    tempMax: Math.round(daily.temperature_2m_max[idx]),
-    tempMin: Math.round(daily.temperature_2m_min[idx]),
-    sunrise: timeLabel(new Date(daily.sunrise[idx])),
-  }));
-  return {
-    currentTemp: Math.round(current.temperature_2m),
-    windSpeed: Math.round(current.wind_speed_10m),
-    code: current.weather_code,
-    days,
-  };
-}
-
-/** A wall calendar has no location of its own, so .env can hold it. */
-async function findLocation(): Promise<{ latitude: number; longitude: number }> {
-  const { latitude, longitude } = await api("/api/config");
-  if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
-    return { latitude, longitude };
-  }
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error("no location"));
-    navigator.geolocation.getCurrentPosition(
-      (position) => resolve(position.coords),
-      reject,
-      { timeout: 8000 },
-    );
-  });
-}
-
-function useWeather(): Weather | null {
-  const [weather, setWeather] = useState<Weather | null>(null);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    let current = true;
-    const load = async () => {
-      let wait = 30 * 60 * 1000;
-      try {
-        const { latitude, longitude } = await findLocation();
-        const found = await fetchWeather(latitude, longitude);
-        if (current) setWeather(found);
-      } catch {
-        // Keep the last weather shown. The network may not be up yet.
-        wait = 60 * 1000;
-      }
-      if (current) timer = setTimeout(load, wait);
-    };
-    load();
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, []);
-  return weather;
 }
 
 function Clock() {
@@ -134,8 +47,9 @@ export default function HomePage() {
   const settings = useDoc(settingsDoc);
   const people = useDoc(peopleDoc);
   const now = useNow(30 * 1000);
-  const weather = useWeather();
+  const { weather, problem: noWeather } = useWeather(settings.place);
   const today = startOfDay(now);
+  const shown = shownCalendars(settings).length;
   const { events, problem } = useEvents(settings, today, HOME_DAYS);
 
   return (
@@ -143,15 +57,15 @@ export default function HomePage() {
       <Clock />
 
       <section className="weekly-grid">
-        {!settings.calendarId && (
+        {shown === 0 && (
           <article className="day-column glass">
-            <h2>Family calendar</h2>
+            <h2>Calendar</h2>
             <p className="empty-day">
-              Sign in to Google in Settings to see it here.
+              Sign in to Google and choose calendars in Settings to see them here.
             </p>
           </article>
         )}
-        {settings.calendarId &&
+        {shown > 0 &&
           Array.from({ length: HOME_DAYS }, (_, n) => addDays(today, n)).map(
             (day) => {
               const found = eventsOnDay(events, day).filter(
@@ -169,7 +83,9 @@ export default function HomePage() {
                       return (
                         <li
                           key={event.id}
-                          style={{ borderColor: person?.color }}>
+                          style={{
+                            borderColor: person?.color || event.calendar.color,
+                          }}>
                           <span className="event-time">
                             {event.allDay ? "All day" : timeLabel(event.start)}
                           </span>
@@ -188,7 +104,9 @@ export default function HomePage() {
       </section>
 
       <section className="weather-strip glass">
-        {!weather && <p className="empty-day">Waiting for the weather</p>}
+        {!weather && (
+          <p className="empty-day">{noWeather || "Waiting for the weather"}</p>
+        )}
         {weather && (
           <>
             <div className="weather-current">

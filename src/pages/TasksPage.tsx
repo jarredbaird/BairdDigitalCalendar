@@ -4,6 +4,7 @@ import {
   addTask,
   completeTask,
   isTaskOf,
+  listMembers,
   listTasks,
   setStatus,
   Task,
@@ -55,7 +56,7 @@ function useTasks(source: Settings["taskSource"]) {
         setTasks(found.tasks);
         setMore(found.more);
         setProblem("");
-        await addMissingPeople(found.tasks);
+        await matchPeople(found.tasks);
       } catch (err) {
         if (current) setProblem(problemText(err, "ClickUp"));
       }
@@ -71,27 +72,41 @@ function useTasks(source: Settings["taskSource"]) {
   return { tasks, setTasks, more, problem, reload: () => setVersion((v) => v + 1) };
 }
 
-/** Gives everyone who has a task a column of their own. */
-async function addMissingPeople(tasks: Task[]) {
+/**
+ * Links ClickUp's members to the people here by first name, so someone added
+ * here before joining ClickUp keeps their column. Anyone else who has a task
+ * gets a new one.
+ */
+async function matchPeople(tasks: Task[]) {
   await peopleDoc.load();
-  const missing = (people: Person[]) => {
-    const known = new Set(people.flatMap((person) => person.clickupIds));
-    const found = new Map<number, string>();
-    for (const task of tasks) {
-      for (const user of task.assignees) {
-        if (!known.has(user.id)) found.set(user.id, user.name);
+  if (!peopleDoc.loaded) return;
+  const assigned = tasks.flatMap((task) => task.assignees);
+  const anyoneUnlinked = peopleDoc.value.some((p) => p.clickupIds.length === 0);
+  const members =
+    anyoneUnlinked && tasks[0]?.teamId ? await listMembers(tasks[0].teamId) : [];
+
+  const matched = (people: Person[]) => {
+    let next = people;
+    const known = (id: number) => next.some((p) => p.clickupIds.includes(id));
+    for (const { id, name } of [...assigned, ...members]) {
+      if (known(id)) continue;
+      const match = next.find(
+        (p) => p.clickupIds.length === 0 && firstName(p.name) === firstName(name),
+      );
+      if (match) {
+        next = next.map((p) => (p === match ? { ...p, clickupIds: [id] } : p));
+      } else if (assigned.some((user) => user.id === id)) {
+        next = [...next, newPerson(next, name.split(" ")[0], [id])];
       }
     }
-    return found;
-  };
-  if (!peopleDoc.loaded || missing(peopleDoc.value).size === 0) return;
-  await peopleDoc.update((people) => {
-    const next = [...people];
-    missing(people).forEach((name, id) => {
-      next.push(newPerson(next, name.split(" ")[0], [id]));
-    });
     return next;
-  });
+  };
+  if (matched(peopleDoc.value) !== peopleDoc.value) await peopleDoc.update(matched);
+}
+
+/** "sam" for "Sam Smith", and for "sam.smith@example.com". */
+function firstName(name: string): string {
+  return name.trim().toLowerCase().split(/[\s.@]/)[0];
 }
 
 export default function TasksPage() {

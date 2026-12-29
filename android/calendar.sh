@@ -2,7 +2,7 @@
 # Puts the calendar app on the wall calendar over Wi-Fi, from a Mac on the same network.
 #
 #   ./android/calendar.sh install baird-calendar.apk   install or update it (original app untouched)
-#   ./android/calendar.sh signin                       sign in to Google or ClickUp again
+#   ./android/calendar.sh signin                       sign in again, or add a Google account
 #   ./android/calendar.sh turn landscape               or reverseLandscape, portrait, reversePortrait, auto
 #   ./android/calendar.sh page                         build the page from this folder and show it
 #   ./android/calendar.sh backup                       save the stars, recipes and meals to calendar-backup.json
@@ -70,8 +70,8 @@ sign_in() {
   open "$PAGE/#settings" || true
   echo
   echo "Your browser should now show $PAGE/#settings. If it doesn't, open that address yourself."
-  echo "Sign in to Google and ClickUp there, under Accounts."
-  read -r -p "When both say Signed in, press Return here. "
+  echo "Sign in there, under Accounts. A second Google account signs in the same way as the first."
+  read -r -p "When you're done, press Return here. "
   open_app --ez reload true
 }
 
@@ -102,6 +102,7 @@ case "$1" in
     if ask_calendar "$PAGE/api/config" | grep -q '"google":true'; then
       open_app --ez reload true
       echo "Installed. The calendar is still signed in."
+      echo "To add another Google account, run: ./android/calendar.sh signin"
     else
       sign_in
     fi

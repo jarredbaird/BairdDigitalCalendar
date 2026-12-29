@@ -3,14 +3,22 @@ import { addDays, dayKey, fromDayKey } from "./dates";
 
 const CALENDAR = "/api/google/calendar";
 
+export type GoogleAccount = { id: string; email: string; signedIn: boolean };
+
 export type GoogleCalendar = {
+  /** The signed-in account it's read with. */
+  account: string;
   id: string;
   name: string;
+  color: string;
   canEdit: boolean;
 };
 
 export type CalendarEvent = {
   id: string;
+  calendar: GoogleCalendar;
+  /** The same in every calendar of the people invited. */
+  sharedId: string;
   title: string;
   notes: string;
   location: string;
@@ -32,11 +40,19 @@ export type EventDraft = {
   rule: string;
 };
 
-export async function listCalendars(): Promise<GoogleCalendar[]> {
-  const data = await api(`${CALENDAR}/users/me/calendarList?maxResults=250`);
+export async function listAccounts(): Promise<GoogleAccount[]> {
+  return (await api("/api/config")).accounts;
+}
+
+export async function listCalendars(account: string): Promise<GoogleCalendar[]> {
+  const data = await api(`${CALENDAR}/users/me/calendarList?maxResults=250`, {
+    account,
+  });
   return (data.items || []).map((item: any) => ({
+    account,
     id: item.id,
     name: item.summaryOverride || item.summary || item.id,
+    color: item.backgroundColor || "",
     canEdit: item.accessRole === "owner" || item.accessRole === "writer",
   }));
 }
@@ -53,7 +69,7 @@ export function findFamilyCalendar(
 }
 
 export async function listEvents(
-  calendarId: string,
+  calendar: GoogleCalendar,
   from: Date,
   to: Date,
 ): Promise<CalendarEvent[]> {
@@ -68,20 +84,28 @@ export async function listEvents(
       maxResults: "250",
     });
     if (pageToken) query.set("pageToken", pageToken);
-    const data = await api(`${eventsPath(calendarId)}?${query}`);
+    const data = await api(`${eventsPath(calendar)}?${query}`, {
+      account: calendar.account,
+    });
     for (const item of data.items || []) {
-      if (item.status !== "cancelled" && item.start) events.push(toEvent(item));
+      if (item.status !== "cancelled" && item.start) {
+        events.push(toEvent(item, calendar));
+      }
     }
     pageToken = data.nextPageToken || "";
   } while (pageToken);
   return events;
 }
 
-function eventsPath(calendarId: string): string {
-  return `${CALENDAR}/calendars/${encodeURIComponent(calendarId)}/events`;
+function eventsPath(calendar: GoogleCalendar): string {
+  return `${CALENDAR}/calendars/${encodeURIComponent(calendar.id)}/events`;
 }
 
-function toEvent(item: any): CalendarEvent {
+function eventPath(event: CalendarEvent): string {
+  return `${eventsPath(event.calendar)}/${encodeURIComponent(event.id)}`;
+}
+
+function toEvent(item: any, calendar: GoogleCalendar): CalendarEvent {
   const allDay = Boolean(item.start.date);
   const start = allDay ? fromDayKey(item.start.date) : new Date(item.start.dateTime);
   const end =
@@ -90,6 +114,8 @@ function toEvent(item: any): CalendarEvent {
     : new Date(item.end?.dateTime || item.start.dateTime);
   return {
     id: item.id,
+    calendar,
+    sharedId: `${item.iCalUID || item.id} ${start.getTime()}`,
     title: item.summary || "No title",
     notes: item.description || "",
     location: item.location || "",
@@ -115,24 +141,27 @@ function toGoogle(draft: EventDraft) {
   };
 }
 
-export function addEvent(calendarId: string, draft: EventDraft) {
+export function addEvent(calendar: GoogleCalendar, draft: EventDraft) {
   const recurrence = draft.rule ? [`RRULE:${draft.rule}`] : undefined;
-  return api(eventsPath(calendarId), {
+  return api(eventsPath(calendar), {
     method: "POST",
+    account: calendar.account,
     body: { ...toGoogle(draft), recurrence },
   });
 }
 
-export function changeEvent(calendarId: string, id: string, draft: EventDraft) {
-  return api(`${eventsPath(calendarId)}/${encodeURIComponent(id)}`, {
+export function changeEvent(event: CalendarEvent, draft: EventDraft) {
+  return api(eventPath(event), {
     method: "PATCH",
+    account: event.calendar.account,
     body: toGoogle(draft),
   });
 }
 
-export function deleteEvent(calendarId: string, id: string) {
-  return api(`${eventsPath(calendarId)}/${encodeURIComponent(id)}`, {
+export function deleteEvent(event: CalendarEvent) {
+  return api(eventPath(event), {
     method: "DELETE",
+    account: event.calendar.account,
   });
 }
 
@@ -150,4 +179,14 @@ export function eventsOnDay(events: CalendarEvent[], day: Date) {
         Number(b.allDay) - Number(a.allDay) ||
         a.start.getTime() - b.start.getTime(),
     );
+}
+
+/** Lists an event once when it's in several calendars, like an invitation. */
+export function withoutRepeats(events: CalendarEvent[]): CalendarEvent[] {
+  const seen = new Set<string>();
+  return events.filter((event) => {
+    const isNew = !seen.has(event.sharedId);
+    seen.add(event.sharedId);
+    return isNew;
+  });
 }

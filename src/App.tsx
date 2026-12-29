@@ -108,22 +108,45 @@ export default function App() {
   useEffect(() => {
     let fade: ReturnType<typeof setTimeout>;
     let goHome: ReturnType<typeof setTimeout>;
-    const active = () => {
+    let faded = false;
+    let waking = false;
+    const fadeOut = () => {
+      // An open form stays, and so does the page behind it.
+      if (document.querySelector(".dialog")) {
+        fade = setTimeout(fadeOut, FADE_MS);
+        return;
+      }
+      faded = true;
+      setIdle(true);
+    };
+    const active = (e?: Event) => {
       clearTimeout(fade);
       clearTimeout(goHome);
+      if (e?.type === "pointerdown") waking = faded;
+      faded = false;
       setIdle(false);
-      fade = setTimeout(() => setIdle(true), FADE_MS);
+      fade = setTimeout(fadeOut, FADE_MS);
       goHome = setTimeout(() => {
         // Leave an open form alone, so nothing half typed is lost.
         const open = document.querySelector(".dialog");
         if (!open && pageRef.current !== "home") window.location.hash = "home";
       }, HOME_MS);
     };
+    // The tap that brings the panels back does nothing else, so it can't
+    // finish a task or press a button nobody could see.
+    const skipWakingTap = (e: Event) => {
+      if (!waking) return;
+      waking = false;
+      e.stopPropagation();
+      e.preventDefault();
+    };
     const signs = ["pointerdown", "mousemove", "keydown", "touchstart"];
     signs.forEach((sign) => window.addEventListener(sign, active));
+    window.addEventListener("click", skipWakingTap, true);
     active();
     return () => {
       signs.forEach((sign) => window.removeEventListener(sign, active));
+      window.removeEventListener("click", skipWakingTap, true);
       clearTimeout(fade);
       clearTimeout(goHome);
     };
@@ -134,10 +157,9 @@ export default function App() {
   const showing = slides[index];
   const before = slides[slide.before];
   usePreload(slides, index);
-  const quiet = idle && (page === "home" || page === "photos");
 
   return (
-    <div className={`app page-${page} ${quiet ? "panels-hidden" : ""}`}>
+    <div className={`app page-${page} ${idle ? "panels-hidden" : ""}`}>
       {showing && (
         <SlidePhotos
           key={showing.urls[0]}

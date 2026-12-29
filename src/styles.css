@@ -149,7 +149,7 @@ body {
     backdrop-filter 0.6s ease;
 }
 
-/* On Home, the panels fade to show the photo when nobody has touched the screen. */
+/* The panels fade to show the photo when nobody has touched the screen. */
 
 .panels-hidden .glass {
   background: transparent;
@@ -325,7 +325,6 @@ body {
   gap: 32px;
   padding: 14px 20px;
   align-items: center;
-  transition: opacity 0.6s ease;
 }
 
 .weather-current {
@@ -536,6 +535,14 @@ textarea {
   margin-right: 0.4rem;
 }
 
+.dot {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+}
+
 .chip.on {
   opacity: 1;
   background: rgba(158, 186, 255, 0.28);
@@ -692,7 +699,15 @@ textarea {
   padding: 0.6rem;
   display: flex;
   flex-direction: column;
-  transition: opacity 0.6s ease;
+  transition:
+    opacity 0.6s ease,
+    margin 0.6s ease;
+}
+
+/* The page grows into the space the menu leaves. */
+
+.panels-hidden .sidebar {
+  margin-left: calc(-6.2rem - var(--gap));
 }
 
 .sidebar button {
@@ -734,10 +749,39 @@ textarea {
 }
 
 .panels-hidden .sidebar,
-.panels-hidden .weather-strip,
-.panels-hidden .photos-page > * {
+.panels-hidden .photos-page > *,
+.panels-hidden .page-head > :not(h1):not(.row),
+.panels-hidden .page-head > .row > :not(h1),
+.panels-hidden .add-button {
   opacity: 0;
   pointer-events: none;
+}
+
+/* Held or tapped on the faded screen, a task or meal shouldn't react. */
+
+.panels-hidden .page {
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.panels-hidden .task,
+.panels-hidden .reward {
+  background: transparent;
+}
+
+.panels-hidden .event {
+  background: rgba(20, 28, 43, 0.45);
+}
+
+/* These make room on the left and above, like the menu does. */
+
+.panels-hidden .page-head .round,
+.panels-hidden .filter-row {
+  display: none;
+}
+
+.panels-hidden .page-head h1 {
+  margin-left: 0;
 }
 
 .content {
@@ -752,8 +796,21 @@ textarea {
 
 /* Pages other than Home and Photos sit on a darker photo, to read easily. */
 
-.app:not(.page-home):not(.page-photos) .app-overlay {
+.app-overlay::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
   background: rgba(13, 19, 31, 0.82);
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+.app:not(.page-home):not(.page-photos):not(.panels-hidden) .app-overlay::before {
+  opacity: 1;
 }
 
 .page {
@@ -1485,6 +1542,16 @@ textarea {
   border-color: var(--accent);
 }
 
+.pick-list h2 {
+  margin: 0.8rem 0 0.5rem;
+  font-size: 1rem;
+  color: var(--text-muted);
+}
+
+.pick-list .toggle {
+  margin-bottom: 0.5rem;
+}
+
 .pick-row button:first-child {
   flex: 1;
   text-align: left;
@@ -1512,7 +1579,12 @@ textarea {
   .sidebar {
     flex-direction: row;
     width: auto;
+    height: 6.2rem;
     margin: 0 0 var(--gap);
+  }
+
+  .panels-hidden .sidebar {
+    margin: calc(-6.2rem - var(--gap)) 0 var(--gap);
   }
 
   .sidebar button {

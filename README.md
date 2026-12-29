@@ -57,9 +57,9 @@ Wall calendar
 
 `android/` holds a full-screen app for an Android wall calendar (built for: Android 10, WebView 74, 1920x1080). The page and a small copy of the server run inside it, so no computer has to stay on.
 
-1. Fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`. Set `WEATHER_LATITUDE` and `WEATHER_LONGITUDE` too, since the calendar can't find its own location.
+1. Fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`. The town for the weather is chosen on the calendar, in Settings.
 2. Build the app with `./android/build.sh`.
-3. Run `./android/calendar.sh install android/build/baird-calendar.apk`. It opens the calendar's page on your Mac, where you sign in to Google and ClickUp. The calendar's original app stays in place. Run it again to update the app or send over changes to `.env`; the calendar stays signed in.
+3. Run `./android/calendar.sh install android/build/baird-calendar.apk`. It opens the calendar's page on your Mac, where you sign in to Google and ClickUp. The calendar's original app stays in place. Run it again to update the app or send over changes to `.env`; the calendar stays signed in. To add a second Google account, run `./android/calendar.sh signin`; Settings then lists the calendars of both, and Photos asks whose photos to choose.
 4. On the calendar, open Settings and pick what the Tasks page shows. The family calendar is found by itself.
 5. When you're happy with it, `./android/calendar.sh keep` makes it the home screen. `./android/calendar.sh undo` brings the original back.
 

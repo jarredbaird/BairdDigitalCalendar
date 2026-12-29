@@ -18,6 +18,7 @@ export type Task = {
   dueHasTime: boolean;
   /** 1 is urgent, 4 is low, 0 is not set. */
   priority: number;
+  teamId: string;
   listId: string;
   listName: string;
   /** From a ClickUp custom field called "Stars", if the task has one. */
@@ -38,6 +39,13 @@ export async function listTeams(): Promise<Place[]> {
     id: team.id,
     name: team.name,
   }));
+}
+
+/** Everyone in a workspace, with or without tasks. */
+export async function listMembers(teamId: string): Promise<ClickUpMember[]> {
+  const data = await api(`${CLICKUP}/team`);
+  const team = (data.teams || []).find((t: any) => String(t.id) === teamId);
+  return (team?.members || []).map((member: any) => toMember(member.user));
 }
 
 export async function listPlacesIn(place: Place): Promise<Place[]> {
@@ -102,6 +110,10 @@ export async function listTasks(
   return { tasks, more: true };
 }
 
+function toMember(user: any): ClickUpMember {
+  return { id: user.id, name: user.username || user.email || "Someone" };
+}
+
 function toTask(item: any): Task {
   const field = (item.custom_fields || []).find(
     (f: any) => /^stars?$/i.test(String(f.name).trim()) && f.value != null,
@@ -112,13 +124,11 @@ function toTask(item: any): Task {
     name: item.name,
     description: item.text_content || item.description || "",
     status: item.status?.status || "",
-    assignees: (item.assignees || []).map((user: any) => ({
-      id: user.id,
-      name: user.username || user.email || "Someone",
-    })),
+    assignees: (item.assignees || []).map(toMember),
     due: item.due_date ? new Date(Number(item.due_date)) : null,
     dueHasTime: Boolean(item.due_date_time),
     priority: Number(item.priority?.id || 0),
+    teamId: String(item.team_id || ""),
     listId: String(item.list?.id || ""),
     listName: item.list?.name || "",
     stars: Number.isFinite(stars) ? stars : null,

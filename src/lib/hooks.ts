@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { TouchEvent } from "react";
-import { CalendarEvent, listEvents } from "./google";
+import {
+  CalendarEvent,
+  GoogleCalendar,
+  listEvents,
+  withoutRepeats,
+} from "./google";
 import { problemText } from "./api";
 import { addDays, dayKey, startOfDay } from "./dates";
-import { Settings } from "./store";
+import { Settings, shownCalendars } from "./store";
 
 /** The current time, redrawn every `everyMs`. */
 export function useNow(everyMs: number): Date {
@@ -15,27 +20,39 @@ export function useNow(everyMs: number): Date {
   return now;
 }
 
-/** Events of the family calendar for some days, refreshed every minute. */
+/** Events of the calendars that show, for some days, refreshed every minute. */
 export function useEvents(settings: Settings, from: Date, days: number) {
-  const { calendarId } = settings;
+  const calendars = shownCalendars(settings);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [problem, setProblem] = useState("");
   const [version, setVersion] = useState(0);
   const firstDay = dayKey(from);
 
   useEffect(() => {
-    if (!calendarId) return;
     let current = true;
     const start = startOfDay(from);
+    // Each calendar's last events stay shown while it can't be reached.
+    const found = new Map<GoogleCalendar, CalendarEvent[]>();
     const load = async () => {
-      try {
-        const found = await listEvents(calendarId, start, addDays(start, days));
-        if (!current) return;
-        setEvents(found);
-        setProblem("");
-      } catch (err) {
-        // Keep the last events shown, and say why they may be old.
-        if (current) setProblem(problemText(err, "Google"));
+      let why = "";
+      await Promise.all(
+        calendars.map(async (calendar) => {
+          try {
+            found.set(
+              calendar,
+              await listEvents(calendar, start, addDays(start, days)),
+            );
+          } catch (err) {
+            why = problemText(err, "Google");
+          }
+        }),
+      );
+      if (!current) return;
+      setProblem(why);
+      if (found.size > 0 || calendars.length === 0) {
+        setEvents(
+          withoutRepeats(calendars.flatMap((c) => found.get(c) || [])),
+        );
       }
     };
     load();
@@ -44,7 +61,7 @@ export function useEvents(settings: Settings, from: Date, days: number) {
       current = false;
       clearInterval(refresh);
     };
-  }, [calendarId, firstDay, days, version]);
+  }, [JSON.stringify(calendars), firstDay, days, version]);
 
   return { events, problem, reload: () => setVersion((v) => v + 1) };
 }

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import type { GoogleCalendar } from "./google";
+import type { WeatherPlace } from "./weather";
 
 /**
  * Things made on the calendar (people, stars, recipes…), kept by the server as
@@ -89,13 +91,20 @@ export type Person = {
 };
 
 export type Settings = {
+  /** The family calendar, which new events go to. */
   calendarId: string;
   calendarName: string;
+  /** The Google account it's read with. */
+  calendarAccount: string;
+  /** The calendars that show, or null for the family calendar alone. */
+  calendars: GoogleCalendar[] | null;
   taskSource: { kind: "list" | "view"; id: string; name: string } | null;
   scheduleDays: number;
   /** Stars for a task that doesn't say how many it's worth. */
   defaultStars: number;
   showUnassigned: boolean;
+  /** The town to show the weather for. */
+  place: WeatherPlace | null;
 };
 
 export type StarEntry = {
@@ -164,10 +173,13 @@ export const peopleDoc = new Doc<Person[]>("people", []);
 export const settingsDoc = new Doc<Settings>("settings", {
   calendarId: "",
   calendarName: "",
+  calendarAccount: "1",
+  calendars: null,
   taskSource: null,
   scheduleDays: 4,
   defaultStars: 1,
   showUnassigned: true,
+  place: null,
 });
 export const starsDoc = new Doc<StarEntry[]>("stars", []);
 export const rewardsDoc = new Doc<Reward[]>("rewards", []);
@@ -194,6 +206,21 @@ const docs = [
   recipesDoc,
   mealsDoc,
 ] as Doc<any>[];
+
+export function familyCalendar(settings: Settings): GoogleCalendar {
+  return {
+    account: settings.calendarAccount,
+    id: settings.calendarId,
+    name: settings.calendarName,
+    color: "",
+    canEdit: true,
+  };
+}
+
+export function shownCalendars(settings: Settings): GoogleCalendar[] {
+  if (settings.calendars) return settings.calendars;
+  return settings.calendarId ? [familyCalendar(settings)] : [];
+}
 
 /** The message to show when something couldn't be saved, or "". */
 export function useSaveProblem(): string {

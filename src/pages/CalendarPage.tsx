@@ -16,11 +16,19 @@ import {
   changeEvent,
   deleteEvent,
   eventsOnDay,
+  GoogleCalendar,
 } from "../lib/google";
 import { problemText } from "../lib/api";
 import { useEvents, useLongPress, useNow, useSwipe } from "../lib/hooks";
 import { personOfTitle, withoutPrefix, withPrefix } from "../lib/people";
-import { peopleDoc, Person, settingsDoc, useDoc } from "../lib/store";
+import {
+  familyCalendar,
+  peopleDoc,
+  Person,
+  settingsDoc,
+  shownCalendars,
+  useDoc,
+} from "../lib/store";
 import {
   Choice,
   ConfirmButton,
@@ -35,6 +43,8 @@ type View = "day" | "week" | "month" | "schedule";
 type Editing = { event?: CalendarEvent; day: Date; hour?: number };
 
 const HOUR_REM = 3;
+/** For a calendar without a color of its own. */
+const PLAIN = "#9ebaff";
 
 export default function CalendarPage() {
   const settings = useDoc(settingsDoc);
@@ -53,11 +63,15 @@ export default function CalendarPage() {
     month: [startOfWeek(monthStart), 42],
     schedule: [day, settings.scheduleDays],
   }[view] as [Date, number];
+  const calendars = shownCalendars(settings);
   const { events, problem, reload } = useEvents(settings, from, days);
 
   const visible = events.filter((event) => {
     const person = personOfTitle(people, event.title);
-    return !hidden.includes(person ? person.id : "everyone");
+    return (
+      !hidden.includes(person ? person.id : "everyone") &&
+      !hidden.includes(event.calendar.id)
+    );
   });
   const dates = Array.from({ length: days }, (_, n) => addDays(from, n));
 
@@ -74,11 +88,11 @@ export default function CalendarPage() {
       ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id],
     );
 
-  if (!settings.calendarId) {
+  if (calendars.length === 0) {
     return (
       <div className="page">
         <p className="blank">
-          Sign in to Google in Settings, and your family calendar shows here.
+          Sign in to Google and choose calendars in Settings, and they show here.
         </p>
       </div>
     );
@@ -133,6 +147,16 @@ export default function CalendarPage() {
             onClick={() => toggle("everyone")}>
             Everyone
           </button>
+          {calendars.length > 1 &&
+            calendars.map(({ id, name, color }) => (
+              <button
+                key={id}
+                className={`chip ${hidden.includes(id) ? "" : "on"}`}
+                onClick={() => toggle(id)}>
+                <i className="dot" style={{ background: color || PLAIN }} />
+                {name}
+              </button>
+            ))}
         </div>
         {problem && <p className="notice">{problem}</p>}
       </div>
@@ -182,18 +206,21 @@ export default function CalendarPage() {
         )}
       </div>
 
-      <button
-        className="add-button"
-        aria-label="Add event"
-        onClick={() => setEditing({ day: view === "month" ? startOfDay(now) : day })}>
-        +
-      </button>
+      {settings.calendarId && (
+        <button
+          className="add-button"
+          aria-label="Add event"
+          onClick={() =>
+            setEditing({ day: view === "month" ? startOfDay(now) : day })
+          }>
+          +
+        </button>
+      )}
 
       {shown && (
         <EventDetails
           event={shown}
           people={people}
-          calendarId={settings.calendarId}
           onClose={() => setShown(null)}
           onEdit={() => {
             setEditing({ event: shown, day: startOfDay(shown.start) });
@@ -205,11 +232,11 @@ export default function CalendarPage() {
           }}
         />
       )}
-      {editing && (
+      {editing && (editing.event || settings.calendarId) && (
         <EventForm
           editing={editing}
           people={people}
-          calendarId={settings.calendarId}
+          calendar={familyCalendar(settings)}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -222,7 +249,7 @@ export default function CalendarPage() {
 }
 
 function eventColor(people: Person[], event: CalendarEvent): string {
-  return personOfTitle(people, event.title)?.color || "#9ebaff";
+  return personOfTitle(people, event.title)?.color || event.calendar.color || PLAIN;
 }
 
 function EventButton(props: {
@@ -431,7 +458,6 @@ function hoursInto(day: Date, time: Date): number {
 function EventDetails(props: {
   event: CalendarEvent;
   people: Person[];
-  calendarId: string;
   onClose: () => void;
   onEdit: () => void;
   onDeleted: () => void;
@@ -444,7 +470,7 @@ function EventDetails(props: {
 
   const remove = async () => {
     try {
-      await deleteEvent(props.calendarId, event.id);
+      await deleteEvent(event);
       props.onDeleted();
     } catch (err) {
       setProblem(problemText(err, "Google"));
@@ -467,22 +493,25 @@ function EventDetails(props: {
       </p>
       {event.location && <p>{event.location}</p>}
       {event.notes && <p className="notes">{plainText(event.notes)}</p>}
-      {event.repeats && (
+      {event.repeats && event.calendar.canEdit && (
         <p className="hint">
           This event repeats. Changes here are for this day only.
         </p>
       )}
       {problem && <p className="notice">{problem}</p>}
-      <footer className="dialog-foot">
-        <ConfirmButton
-          label="Delete"
-          confirm="Tap again to delete"
-          onConfirm={remove}
-        />
-        <button className="primary" onClick={props.onEdit}>
-          Edit
-        </button>
-      </footer>
+      {event.calendar.name && <p className="hint">{event.calendar.name}</p>}
+      {event.calendar.canEdit && (
+        <footer className="dialog-foot">
+          <ConfirmButton
+            label="Delete"
+            confirm="Tap again to delete"
+            onConfirm={remove}
+          />
+          <button className="primary" onClick={props.onEdit}>
+            Edit
+          </button>
+        </footer>
+      )}
     </Dialog>
   );
 }
@@ -508,7 +537,8 @@ const REPEATS = [
 function EventForm(props: {
   editing: Editing;
   people: Person[];
-  calendarId: string;
+  /** Where a new event goes. */
+  calendar: GoogleCalendar;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -563,8 +593,8 @@ function EventForm(props: {
     };
     setSaving(true);
     try {
-      if (event) await changeEvent(props.calendarId, event.id, draft);
-      else await addEvent(props.calendarId, draft);
+      if (event) await changeEvent(event, draft);
+      else await addEvent(props.calendar, draft);
       props.onSaved();
     } catch (err) {
       setProblem(problemText(err, "Google"));

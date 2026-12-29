@@ -27,6 +27,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -66,7 +68,9 @@ class CalendarServer {
             "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "CLICKUP_CLIENT_ID",
             "CLICKUP_CLIENT_SECRET", "WEATHER_LATITUDE", "WEATHER_LONGITUDE");
     private static final String JSON_TYPE = "application/json; charset=utf-8";
+    /** For each Google account. */
     private static final int MAX_PHOTOS = 300;
+    private static final int MAX_ACCOUNTS = 4;
     private static final int MAX_BODY = 8 * 1024 * 1024;
     private static final int MAX_LINE = 64 * 1024;
 
@@ -81,6 +85,7 @@ class CalendarServer {
     // Tests point these at a stand-in.
     String accountsHost = "https://accounts.google.com";
     String tokenHost = "https://oauth2.googleapis.com";
+    String userHost = "https://openidconnect.googleapis.com";
     String calendarHost = "https://www.googleapis.com";
     String pickerHost = "https://photospicker.googleapis.com";
     String clickUpHost = "https://api.clickup.com";
@@ -190,7 +195,14 @@ class CalendarServer {
             return stored(request, path.substring("/api/store".length()));
         }
         if (path.equals("/api/google/picker/session") && request.method.equals("POST")) {
-            return createPickerSession();
+            return createPickerSession(account(request));
+        }
+        if (path.equals("/api/google/photos") && request.method.equals("DELETE")) {
+            clearPhotos(account(request));
+            return photos();
+        }
+        if (path.equals("/api/google/account") && request.method.equals("DELETE")) {
+            return removeAccount(account(request));
         }
         if (!get) return Response.error(404, "not found");
 
@@ -199,13 +211,18 @@ class CalendarServer {
         if (path.equals("/auth/clickup")) return startClickUpSignIn();
         if (path.equals("/auth/clickup/callback")) return finishClickUpSignIn(request.query);
         if (path.equals("/api/config")) return config();
-        if (path.equals("/api/google/photos")) return photos(request.query.get("sessionId"));
+        if (path.equals("/api/google/photos")) {
+            String session = request.query.get("sessionId");
+            if (session != null) showPicked(account(request), session);
+            return photos();
+        }
         if (path.startsWith("/api/photos/")) return photo(path.substring("/api/photos/".length()));
 
         String session = "/api/google/picker/session/";
         if (path.startsWith(session)) {
             String id = URLDecoder.decode(path.substring(session.length()), "UTF-8");
-            return Response.json(200, google(pickerHost + "/v1/sessions/" + encode(id)));
+            return Response.json(200,
+                    google(account(request), pickerHost + "/v1/sessions/" + encode(id)));
         }
         if (path.startsWith("/api/") || path.startsWith("/auth/")) {
             return Response.error(404, "not found");
@@ -232,19 +249,25 @@ class CalendarServer {
 
     private Response config() throws IOException, JSONException {
         JSONObject config = new JSONObject();
-        config.put("latitude", number(store.get("WEATHER_LATITUDE")));
-        config.put("longitude", number(store.get("WEATHER_LONGITUDE")));
-        config.put("google", store.get("refresh_token") != null);
+        // Both numbers may have been pasted on one line, as Google Maps copies them.
+        Matcher numbers = Pattern.compile("-?\\d+(\\.\\d+)?")
+                .matcher(store.get("WEATHER_LATITUDE") + " " + store.get("WEATHER_LONGITUDE"));
+        Object latitude = numbers.find() ? Double.valueOf(numbers.group()) : JSONObject.NULL;
+        Object longitude = numbers.find() ? Double.valueOf(numbers.group()) : JSONObject.NULL;
+        config.put("latitude", longitude == JSONObject.NULL ? longitude : latitude);
+        config.put("longitude", longitude);
+        JSONArray accounts = new JSONArray();
+        boolean signedIn = false;
+        for (String account : accounts()) {
+            boolean ready = get(account, "refresh_token") != null;
+            signedIn |= ready;
+            accounts.put(new JSONObject().put("id", account)
+                    .put("email", email(account)).put("signedIn", ready));
+        }
+        config.put("google", signedIn);
+        config.put("accounts", accounts);
         config.put("clickup", store.get("clickup_token") != null);
         return Response.json(200, config);
-    }
-
-    private static Object number(String text) {
-        try {
-            return text == null ? JSONObject.NULL : (Object) Double.valueOf(text);
-        } catch (NumberFormatException e) {
-            return JSONObject.NULL;
-        }
     }
 
     private Response page(String path) throws IOException {
@@ -267,6 +290,79 @@ class CalendarServer {
         if (file.endsWith(".png")) return "image/png";
         if (file.endsWith(".jpg")) return "image/jpeg";
         return "application/octet-stream";
+    }
+
+    // --- Google accounts, numbered from 1. The first one's values are saved without a number. ---
+
+    private static String key(String account, String name) {
+        return account.equals("1") ? name : name + "_" + account;
+    }
+
+    private String get(String account, String name) {
+        return store.get(key(account, name));
+    }
+
+    private void put(String account, String name, String value) {
+        store.put(key(account, name), value);
+    }
+
+    /** The account a call names, or the first one. */
+    private static String account(Request request) throws IOException {
+        String account = request.headers.get("x-account");
+        if (account == null) return "1";
+        if (!account.matches("[1-" + MAX_ACCOUNTS + "]")) throw new NotSignedIn();
+        return account;
+    }
+
+    private List<String> accounts() {
+        List<String> accounts = new ArrayList<>();
+        for (int i = 1; i <= MAX_ACCOUNTS; i++) {
+            String account = String.valueOf(i);
+            if (get(account, "refresh_token") != null || get(account, "email") != null) {
+                accounts.add(account);
+            }
+        }
+        return accounts;
+    }
+
+    /** An account's address, or "" while it isn't known. Older versions didn't save it. */
+    private String email(String account) {
+        String email = get(account, "email");
+        if (email == null) {
+            try {
+                email = askEmail(accessToken(account));
+                put(account, "email", email);
+            } catch (IOException | JSONException e) {
+                return "";
+            }
+        }
+        return email;
+    }
+
+    private String askEmail(String token) throws IOException, JSONException {
+        return parse(call("GET", userHost + "/v1/userinfo", "Bearer " + token, null, null))
+                .getString("email");
+    }
+
+    /** Where a new sign-in goes: the same account's place, or a free one. */
+    private String placeFor(String email) {
+        List<String> accounts = accounts();
+        for (String account : accounts) {
+            if (email.equalsIgnoreCase(email(account))) return account;
+        }
+        for (int i = 1; i <= MAX_ACCOUNTS; i++) {
+            if (!accounts.contains(String.valueOf(i))) return String.valueOf(i);
+        }
+        return null;
+    }
+
+    private Response removeAccount(String account) throws IOException {
+        synchronized (tokenLock) {
+            signOut(account);
+            put(account, "email", null);
+        }
+        clearPhotos(account);
+        return Response.json(200, new JSONObject());
     }
 
     // --- Google sign-in ---
@@ -314,7 +410,7 @@ class CalendarServer {
                 "response_type", "code",
                 "scope", SCOPES,
                 "access_type", "offline",
-                "prompt", "consent",
+                "prompt", "select_account consent",
                 "state", newSignInState()));
     }
 
@@ -322,10 +418,18 @@ class CalendarServer {
         Response problem = checkAnswer(query);
         if (problem != null) return problem;
         synchronized (tokenLock) {
-            saveTokens(requestTokens(
+            JSONObject tokens = requestTokens(
                     "code", query.get("code"),
                     "redirect_uri", redirectUri("google"),
-                    "grant_type", "authorization_code"));
+                    "grant_type", "authorization_code");
+            String email = askEmail(tokens.getString("access_token"));
+            String account = placeFor(email);
+            if (account == null) {
+                return Response.text(400, "text/plain", "There's room for " + MAX_ACCOUNTS
+                        + " Google accounts. Remove one in Settings first.");
+            }
+            saveTokens(account, tokens);
+            put(account, "email", email);
         }
         return redirect("/#settings");
     }
@@ -338,42 +442,44 @@ class CalendarServer {
                 "application/x-www-form-urlencoded", body));
     }
 
-    private void saveTokens(JSONObject tokens) throws JSONException {
+    private void saveTokens(String account, JSONObject tokens) throws JSONException {
         long seconds = tokens.optLong("expires_in", 3600);
-        store.put("access_token", tokens.getString("access_token"));
-        store.put("expires_at", String.valueOf(System.currentTimeMillis() + seconds * 1000));
+        put(account, "access_token", tokens.getString("access_token"));
+        put(account, "expires_at",
+                String.valueOf(System.currentTimeMillis() + seconds * 1000));
         // Google only sends this at sign-in, not when it renews the access token.
         if (tokens.has("refresh_token")) {
-            store.put("refresh_token", tokens.getString("refresh_token"));
+            put(account, "refresh_token", tokens.getString("refresh_token"));
         }
     }
 
-    private String accessToken() throws IOException, JSONException {
+    private String accessToken(String account) throws IOException, JSONException {
         synchronized (tokenLock) {
-            String token = store.get("access_token");
-            String expires = store.get("expires_at");
+            String token = get(account, "access_token");
+            String expires = get(account, "expires_at");
             if (token != null && expires != null
                     && Long.parseLong(expires) - 60000 > System.currentTimeMillis()) {
                 return token;
             }
-            String refresh = store.get("refresh_token");
+            String refresh = get(account, "refresh_token");
             if (refresh == null) throw new NotSignedIn();
             try {
-                saveTokens(requestTokens("refresh_token", refresh, "grant_type", "refresh_token"));
+                saveTokens(account, requestTokens(
+                        "refresh_token", refresh, "grant_type", "refresh_token"));
             } catch (RefusedCall e) {
                 // The sign-in was withdrawn or ran out. Anything else may work next time.
                 if (!"invalid_grant".equals(e.body.optString("error"))) throw e;
-                signOut();
+                signOut(account);
                 throw new NotSignedIn();
             }
-            return store.get("access_token");
+            return get(account, "access_token");
         }
     }
 
-    private void signOut() {
-        store.put("access_token", null);
-        store.put("expires_at", null);
-        store.put("refresh_token", null);
+    private void signOut(String account) {
+        put(account, "access_token", null);
+        put(account, "expires_at", null);
+        put(account, "refresh_token", null);
     }
 
     // --- ClickUp sign-in. ClickUp's sign-ins don't run out. ---
@@ -406,7 +512,7 @@ class CalendarServer {
     // --- Calls passed on for the page, with the sign-in added ---
 
     private Response passToGoogle(Request request, String path) throws IOException, JSONException {
-        return pass(googleCall(request.method,
+        return pass(googleCall(account(request), request.method,
                 calendarHost + "/calendar/v3/" + address(path, request), body(request)));
     }
 
@@ -499,31 +605,51 @@ class CalendarServer {
 
     // --- Google Photos ---
 
-    private Response createPickerSession() throws IOException, JSONException {
-        return Response.json(200, parse(googleCall("POST", pickerHost + "/v1/sessions", "{}")));
+    private Response createPickerSession(String account) throws IOException, JSONException {
+        return Response.json(200,
+                parse(googleCall(account, "POST", pickerHost + "/v1/sessions", "{}")));
     }
 
-    /** Lists the photos kept here. A session that isn't kept yet is copied from Google first. */
-    private Response photos(String session) throws IOException, JSONException {
+    /** Lists the photos kept here, one account's after another's. */
+    private Response photos() throws IOException {
         synchronized (photoLock) {
-            if (session != null && !session.isEmpty()
-                    && !session.equals(store.get("photo_session"))) {
-                try {
-                    copyPhotos(session);
-                } catch (IOException e) {
-                    // An old session no longer works. The photos already kept still do.
-                    if (photoNames().isEmpty()) throw e;
+            JSONArray addresses = new JSONArray();
+            for (int i = 1; i <= MAX_ACCOUNTS; i++) {
+                for (String name : photoNames(String.valueOf(i))) {
+                    addresses.put("/api/photos/" + name);
                 }
             }
-            JSONArray addresses = new JSONArray();
-            for (String name : photoNames()) addresses.put("/api/photos/" + name);
             return Response.json(200, addresses);
         }
     }
 
-    private List<String> photoNames() {
+    /** Copies the photos picked in a session, unless they're already here. */
+    private void showPicked(String account, String session) throws IOException, JSONException {
+        synchronized (photoLock) {
+            if (!session.equals(get(account, "photo_session"))) copyPhotos(account, session);
+        }
+    }
+
+    private void clearPhotos(String account) {
+        synchronized (photoLock) {
+            put(account, "photo_set", null);
+            put(account, "photo_session", null);
+            deleteOldPhotos();
+        }
+    }
+
+    private void deleteOldPhotos() {
+        List<String> sets = new ArrayList<>();
+        for (int i = 1; i <= MAX_ACCOUNTS; i++) sets.add(get(String.valueOf(i), "photo_set"));
+        File[] files = store.photoFolder().listFiles();
+        for (int i = 0; files != null && i < files.length; i++) {
+            if (!sets.contains(files[i].getName().split("-")[0])) files[i].delete();
+        }
+    }
+
+    private List<String> photoNames(String account) {
         List<String> names = new ArrayList<>();
-        String set = store.get("photo_set");
+        String set = get(account, "photo_set");
         String[] files = store.photoFolder().list();
         if (set != null && files != null) {
             for (String name : files) {
@@ -534,11 +660,11 @@ class CalendarServer {
         return names;
     }
 
-    private void copyPhotos(String session) throws IOException, JSONException {
+    private void copyPhotos(String account, String session) throws IOException, JSONException {
         List<String> addresses = new ArrayList<>();
         String next = "";
         do {
-            JSONObject list = google(pickerHost + "/v1/mediaItems?" + form(
+            JSONObject list = google(account, pickerHost + "/v1/mediaItems?" + form(
                     "sessionId", session, "pageSize", "100", "pageToken", next));
             JSONArray items = list.optJSONArray("mediaItems");
             for (int i = 0; items != null && i < items.length(); i++) {
@@ -552,7 +678,7 @@ class CalendarServer {
         if (addresses.isEmpty()) throw new IOException("no photos");
 
         final String set = String.valueOf(System.currentTimeMillis());
-        final String token = "Bearer " + accessToken();
+        final String token = "Bearer " + accessToken(account);
         ExecutorService downloads = Executors.newFixedThreadPool(4);
         List<Future<Boolean>> results = new ArrayList<>();
         for (int i = 0; i < Math.min(addresses.size(), MAX_PHOTOS); i++) {
@@ -577,12 +703,9 @@ class CalendarServer {
         }
         if (copied == 0) throw new IOException("no photos could be copied");
 
-        store.put("photo_set", set);
-        store.put("photo_session", session);
-        File[] files = store.photoFolder().listFiles();
-        for (int i = 0; files != null && i < files.length; i++) {
-            if (!files[i].getName().startsWith(set + "-")) files[i].delete();
-        }
+        put(account, "photo_set", set);
+        put(account, "photo_session", session);
+        deleteOldPhotos();
     }
 
     private static boolean copyPhoto(String address, String token, File file) {
@@ -610,17 +733,17 @@ class CalendarServer {
 
     // --- Calls to Google ---
 
-    private JSONObject google(String url) throws IOException, JSONException {
-        return parse(googleCall("GET", url, null));
+    private JSONObject google(String account, String url) throws IOException, JSONException {
+        return parse(googleCall(account, "GET", url, null));
     }
 
-    private byte[] googleCall(String method, String url, String body)
+    private byte[] googleCall(String account, String method, String url, String body)
             throws IOException, JSONException {
         try {
-            return call(method, url, "Bearer " + accessToken(), JSON_TYPE, body);
+            return call(method, url, "Bearer " + accessToken(account), JSON_TYPE, body);
         } catch (RefusedCall e) {
             // Get a new access token next time, in case Google ended this one early.
-            if (e.status == 401) store.put("expires_at", "0");
+            if (e.status == 401) put(account, "expires_at", "0");
             throw e;
         }
     }

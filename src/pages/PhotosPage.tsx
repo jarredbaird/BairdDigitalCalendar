@@ -3,12 +3,14 @@ import qrcode from "qrcode-generator";
 import { problemText } from "../lib/api";
 import { useSwipe } from "../lib/hooks";
 import {
+  clearPhotos,
   createPickerSession,
   isPickingDone,
-  listPhotos,
   PickerSession,
+  showPicked,
 } from "../lib/photos";
-import { Dialog } from "../ui";
+import { GoogleAccount, listAccounts } from "../lib/google";
+import { ConfirmButton, Dialog } from "../ui";
 
 const PICKING_MINUTES = 15;
 
@@ -54,7 +56,7 @@ export default function PhotosPage(props: {
         </>
       )}
       {picking && (
-        <PhotoPicker
+        <ChoosePhotos
           onClose={() => setPicking(false)}
           onPicked={(photos) => {
             setPicking(false);
@@ -66,13 +68,58 @@ export default function PhotosPage(props: {
   );
 }
 
+/** Asks whose photos first, when more than one Google account is signed in. */
+function ChoosePhotos(props: {
+  onClose: () => void;
+  onPicked: (photos: string[]) => void;
+}) {
+  const [accounts, setAccounts] = useState<GoogleAccount[] | null>(null);
+  const [account, setAccount] = useState<GoogleAccount | null>(null);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    listAccounts().then(
+      (all) => {
+        const signedIn = all.filter((a) => a.signedIn);
+        setAccounts(signedIn);
+        if (signedIn.length === 1) setAccount(signedIn[0]);
+        if (signedIn.length === 0) setProblem("Sign in to Google in Settings.");
+      },
+      (err) => setProblem(problemText(err, "Google")),
+    );
+  }, []);
+  if (account) return <PhotoPicker {...props} account={account} />;
+  return (
+    <Dialog title="Whose Google Photos?" onClose={props.onClose}>
+      {problem && <p className="notice">{problem}</p>}
+      <div className="pick-list">
+        {(accounts || []).map((a) => (
+          <div className="pick-row" key={a.id}>
+            <button onClick={() => setAccount(a)}>{a.email}</button>
+            <ConfirmButton
+              label="Clear"
+              confirm="Take these photos off"
+              onConfirm={() =>
+                clearPhotos(a.id).then(props.onPicked, (err) =>
+                  setProblem(problemText(err, "Google Photos")),
+                )
+              }
+            />
+          </div>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
 function PhotoPicker(props: {
+  account: GoogleAccount;
   onClose: () => void;
   onPicked: (photos: string[]) => void;
 }) {
   const [session, setSession] = useState<PickerSession | null>(null);
   const [message, setMessage] = useState("Getting a code from Google…");
   const [copying, setCopying] = useState(false);
+  const { id: account, email } = props.account;
   const onPicked = useRef(props.onPicked);
   onPicked.current = props.onPicked;
 
@@ -83,12 +130,12 @@ function PhotoPicker(props: {
 
     const check = async (id: string) => {
       try {
-        const done = await isPickingDone(id);
+        const done = await isPickingDone(account, id);
         if (!current) return;
         if (done) {
           setCopying(true);
           setMessage("Copying your photos to the calendar…");
-          const photos = await listPhotos(id);
+          const photos = await showPicked(account, id);
           if (!current) return;
           if (photos.length === 0) throw new Error("no photos");
           onPicked.current(photos);
@@ -107,12 +154,12 @@ function PhotoPicker(props: {
       timer = setTimeout(() => check(id), 3000);
     };
 
-    createPickerSession()
+    createPickerSession(account)
       .then((created) => {
         if (!current) return;
         setSession(created);
         setMessage(
-          "Scan this with your phone's camera, choose photos, and tap Done. They replace the photos here now.",
+          "Scan this with your phone's camera, choose photos, and tap Done. They replace the ones chosen from this account before.",
         );
         timer = setTimeout(() => check(created.id), 3000);
       })
@@ -133,7 +180,7 @@ function PhotoPicker(props: {
       <p>{message}</p>
       {session && !copying && (
         <p className="hint">
-          The phone has to be signed in to the same Google account.
+          The phone has to be signed in to {email || "the same Google account"}.
         </p>
       )}
       {session && !copying && !onCalendar && (

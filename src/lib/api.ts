@@ -10,13 +10,22 @@ export class ApiError extends Error {
 
 export async function api<T = any>(
   path: string,
-  options: { method?: string; body?: unknown } = {},
+  options: {
+    method?: string;
+    body?: unknown;
+    /** Which signed-in Google account to use. */
+    account?: string;
+  } = {},
 ): Promise<T> {
   let r: Response;
   try {
     r = await fetch(path, {
       method: options.method || "GET",
-      headers: { "Content-Type": "application/json", "X-Calendar": "1" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Calendar": "1",
+        ...(options.account && { "X-Account": options.account }),
+      },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
