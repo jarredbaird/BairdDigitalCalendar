@@ -62,19 +62,41 @@ body {
   right: 0;
   bottom: 0;
   left: 0;
-  background-size: cover;
-  background-position: center;
+  display: flex;
+  overflow: hidden;
+  background: #141c2b;
   will-change: transform, opacity;
 }
 
 .bg-current {
   z-index: 0;
-  animation: kenBurnsDrift 75s ease-in-out infinite alternate;
 }
 
 .bg-previous {
   z-index: 1;
   animation: fadeOut 3500ms ease forwards;
+}
+
+.photo-single,
+.photo-paired {
+  flex: 1 1 0;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+.photo-single {
+  animation: kenBurnsDrift 75s ease-in-out infinite alternate;
+}
+
+/* People's faces are mostly in the upper part, so trim more off the bottom. */
+
+.photo-paired {
+  background-position: center 35%;
+}
+
+.photo-paired + .photo-paired {
+  margin-left: 4px;
 }
 
 @keyframes fadeOut {
@@ -674,23 +696,36 @@ textarea {
 }
 
 .sidebar button {
+  position: relative;
   border: 0;
   background: none;
-  padding: 0.7rem 0;
+  padding: 0.8rem 0;
   margin-bottom: 0.4rem;
-  font-size: 0.9rem;
-  opacity: 0.8;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
 }
 
-.sidebar button span {
+.icon {
   display: block;
-  font-size: 1.9rem;
-  line-height: 1.3;
+  width: 1.8rem;
+  height: 1.8rem;
+  margin: 0 auto 0.35rem;
 }
 
 .sidebar button.on {
-  background: rgba(158, 186, 255, 0.28);
-  opacity: 1;
+  color: #fff;
+}
+
+.sidebar button.on::before {
+  content: "";
+  position: absolute;
+  top: 22%;
+  bottom: 22%;
+  left: -0.6rem;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
 }
 
 .sidebar button:last-child {
@@ -1462,6 +1497,14 @@ textarea {
 /* Portrait displays: the clock becomes a banner, and the menu a bar on top */
 
 @media (orientation: portrait) {
+  .bg-layer {
+    flex-direction: column;
+  }
+
+  .photo-paired + .photo-paired {
+    margin: 4px 0 0;
+  }
+
   .app-overlay {
     flex-direction: column;
   }
@@ -1479,6 +1522,16 @@ textarea {
 
   .sidebar button:last-child {
     margin: 0;
+  }
+
+  .sidebar button.on::before {
+    top: -0.6rem;
+    right: 30%;
+    bottom: auto;
+    left: 30%;
+    width: auto;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
   }
 
   .dashboard {

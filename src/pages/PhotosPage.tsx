@@ -14,7 +14,8 @@ const PICKING_MINUTES = 15;
 
 /** The background with nothing in front of it, to swipe through. */
 export default function PhotosPage(props: {
-  photos: string[];
+  /** How many slides there are, and which one is showing. */
+  count: number;
   index: number;
   onMove: (direction: 1 | -1) => void;
   onPicked: (photos: string[]) => void;
@@ -27,16 +28,16 @@ export default function PhotosPage(props: {
         <button className="solid" onClick={() => setPicking(true)}>
           Choose photos
         </button>
-        {props.photos.length > 0 && (
+        {props.count > 0 && (
           <span className="photo-count">
-            {props.index + 1} of {props.photos.length}
+            {props.index + 1} of {props.count}
           </span>
         )}
       </header>
-      {props.photos.length === 0 && (
+      {props.count === 0 && (
         <p className="blank">No photos yet. Tap Choose photos to pick some.</p>
       )}
-      {props.photos.length > 1 && (
+      {props.count > 1 && (
         <>
           <button
             className="solid round photo-back"

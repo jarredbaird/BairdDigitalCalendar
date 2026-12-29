@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the calendar app on the wall calendar over Wi-Fi, from a Mac on the same network.
 #
-#   ./android/calendar.sh install baird-calendar.apk   install it, then sign in (original app untouched)
+#   ./android/calendar.sh install baird-calendar.apk   install or update it (original app untouched)
 #   ./android/calendar.sh signin                       sign in to Google or ClickUp again
 #   ./android/calendar.sh turn landscape               or reverseLandscape, portrait, reversePortrait, auto
 #   ./android/calendar.sh page                         build the page from this folder and show it
@@ -48,7 +48,7 @@ ask_calendar() {
 }
 
 # Google allows sign-in on this Mac, but not on the calendar.
-sign_in() {
+send_settings() {
   if [ ! -f "$FOLDER/.env" ]; then
     echo "There's no .env file in $FOLDER, and signing in needs the client ids and secrets in it."
     exit 1
@@ -63,7 +63,10 @@ sign_in() {
     echo "Check GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in it, and that the app is open on the calendar."
     exit 1
   fi
+}
 
+sign_in() {
+  send_settings
   open "$PAGE/#settings" || true
   echo
   echo "Your browser should now show $PAGE/#settings. If it doesn't, open that address yourself."
@@ -94,7 +97,14 @@ case "$1" in
     # A page copied over earlier would hide the one in the new app.
     on_calendar rm -rf /sdcard/Android/data/com.baird.calendar/files/page
     open_app
-    sign_in
+    # An update keeps the sign-ins, so only ask for them the first time.
+    send_settings
+    if ask_calendar "$PAGE/api/config" | grep -q '"google":true'; then
+      open_app --ez reload true
+      echo "Installed. The calendar is still signed in."
+    else
+      sign_in
+    fi
     ;;
   signin)
     open_app

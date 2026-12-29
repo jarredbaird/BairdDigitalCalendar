@@ -1,4 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { SlidePhotos, usePreload, useSlides } from "./Background";
+import {
+  CalendarIcon,
+  HomeIcon,
+  MealsIcon,
+  PhotosIcon,
+  SettingsIcon,
+  StarsIcon,
+  TasksIcon,
+} from "./icons";
 import { listPhotos } from "./lib/photos";
 import { useSwipe } from "./lib/hooks";
 import { useSaveProblem } from "./lib/store";
@@ -11,13 +21,13 @@ import StarsPage from "./pages/StarsPage";
 import TasksPage from "./pages/TasksPage";
 
 const PAGES = [
-  { id: "home", icon: "🏠", label: "Home" },
-  { id: "calendar", icon: "📅", label: "Calendar" },
-  { id: "tasks", icon: "✅", label: "Tasks" },
-  { id: "stars", icon: "⭐", label: "Stars" },
-  { id: "meals", icon: "🍽️", label: "Meals" },
-  { id: "photos", icon: "🖼️", label: "Photos" },
-  { id: "settings", icon: "⚙️", label: "Settings" },
+  { id: "home", icon: HomeIcon, label: "Home" },
+  { id: "calendar", icon: CalendarIcon, label: "Calendar" },
+  { id: "tasks", icon: TasksIcon, label: "Tasks" },
+  { id: "stars", icon: StarsIcon, label: "Stars" },
+  { id: "meals", icon: MealsIcon, label: "Meals" },
+  { id: "photos", icon: PhotosIcon, label: "Photos" },
+  { id: "settings", icon: SettingsIcon, label: "Settings" },
 ] as const;
 
 type PageId = (typeof PAGES)[number]["id"];
@@ -39,7 +49,8 @@ export default function App() {
   const [page, setPage] = useState<PageId>(pageFromAddress);
   const [idle, setIdle] = useState(false);
   const [photos, setPhotos] = useState<string[]>([]);
-  // The photo showing, the one it replaced, and which way it moved.
+  const slides = useSlides(photos);
+  // The slide showing, the one it replaced, and which way it moved.
   const [slide, setSlide] = useState({ index: 0, before: -1, direction: 0 });
   const saveProblem = useSaveProblem();
 
@@ -76,7 +87,7 @@ export default function App() {
 
   const movePhoto = (direction: 1 | -1, swiped = true) =>
     setSlide(({ index }) => {
-      const count = photos.length;
+      const count = slides.length;
       if (count < 2) return { index: 0, before: -1, direction: 0 };
       return {
         index: (index + direction + count) % count,
@@ -87,10 +98,10 @@ export default function App() {
 
   // Starts over after a swipe, so the next change isn't right behind it.
   useEffect(() => {
-    if (photos.length < 2) return;
+    if (slides.length < 2) return;
     const timer = setTimeout(() => movePhoto(1, false), ROTATE_MS);
     return () => clearTimeout(timer);
-  }, [photos, slide]);
+  }, [slides, slide]);
 
   const pageRef = useRef(page);
   pageRef.current = page;
@@ -119,24 +130,26 @@ export default function App() {
   }, []);
 
   const swipe = useSwipe(movePhoto);
-  const index = photos.length > 0 ? slide.index % photos.length : 0;
-  const before = photos[slide.before];
+  const index = slides.length > 0 ? slide.index % slides.length : 0;
+  const showing = slides[index];
+  const before = slides[slide.before];
+  usePreload(slides, index);
   const quiet = idle && (page === "home" || page === "photos");
 
   return (
     <div className={`app page-${page} ${quiet ? "panels-hidden" : ""}`}>
-      {photos[index] && (
-        <div
-          key={photos[index]}
-          className={`bg-layer bg-current ${slideClass("in", slide.direction)}`}
-          style={{ backgroundImage: `url("${photos[index]}")` }}
+      {showing && (
+        <SlidePhotos
+          key={showing.urls[0]}
+          slide={showing}
+          className={`bg-current ${slideClass("in", slide.direction)}`}
         />
       )}
-      {before && before !== photos[index] && (
-        <div
-          key={`before-${before}`}
-          className={`bg-layer bg-previous ${slideClass("out", slide.direction)}`}
-          style={{ backgroundImage: `url("${before}")` }}
+      {before && before !== showing && (
+        <SlidePhotos
+          key={`before-${before.urls[0]}`}
+          slide={before}
+          className={`bg-previous ${slideClass("out", slide.direction)}`}
         />
       )}
       <div className="app-overlay">
@@ -146,7 +159,7 @@ export default function App() {
               key={id}
               className={id === page ? "on" : ""}
               onClick={() => (window.location.hash = id)}>
-              <span>{icon}</span>
+              {icon}
               {label}
             </button>
           ))}
@@ -163,7 +176,7 @@ export default function App() {
           {page === "meals" && <MealsPage />}
           {page === "photos" && (
             <PhotosPage
-              photos={photos}
+              count={slides.length}
               index={index}
               onMove={movePhoto}
               onPicked={(picked) => {
