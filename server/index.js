@@ -9,6 +9,12 @@ dotenv.config()
 const app = express()
 app.use(express.json({ limit: '8mb' }))
 
+// Keeps other websites from reaching this server through a visitor's browser.
+app.use((req, res, next) => {
+  if (['localhost', '127.0.0.1'].includes(req.hostname)) return next()
+  res.status(403).json({ error: 'wrong host' })
+})
+
 // Another website can't add this header without this server's permission.
 app.use('/api', (req, res, next) => {
   if (req.method === 'GET' || req.headers['x-calendar']) return next()
@@ -313,4 +319,5 @@ app.get('/auth/clickup/callback', async (req, res) => {
   }
 })
 
-app.listen(PORT, () => console.log(`Auth server listening on http://localhost:${PORT}`))
+// Only this computer can reach it, because it holds the sign-ins.
+app.listen(PORT, 'localhost', () => console.log(`Auth server listening on http://localhost:${PORT}`))
