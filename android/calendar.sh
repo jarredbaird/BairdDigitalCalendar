@@ -7,8 +7,10 @@
 #   ./android/calendar.sh page                         build the page from this folder and show it
 #   ./android/calendar.sh backup                       save the stars, recipes and meals to calendar-backup.json
 #   ./android/calendar.sh restore                      put calendar-backup.json back on the calendar
+#   ./android/calendar.sh wake                         try the screen off and on, and see that the app comes back
 #   ./android/calendar.sh report                       save what the calendar did lately, changes nothing
-#   ./android/calendar.sh keep                         make it the home screen, switch the original off
+#   ./android/calendar.sh keep                         make it the home screen, switch the original off,
+#                                                      which ends its times for the screen to go off and on
 #   ./android/calendar.sh undo                         switch the original back on, remove this app
 set -euo pipefail
 
@@ -23,7 +25,7 @@ on_calendar() { adb -s "$CALENDAR" shell -n "$@"; }
 open_app() { on_calendar am start -n "$APP/.MainActivity" "$@"; }
 
 usage() {
-  sed -n '2,13s/^# \{0,1\}//p' "$0"
+  sed -n '2,15s/^# \{0,1\}//p' "$0"
   exit 1
 }
 
@@ -113,11 +115,30 @@ report() {
   part "Other apps from its maker" 10 'fujia|softwinner|allwinner' pm list packages
   part "What the original may do" 25 'BOOT|SHUTDOWN|REBOOT|DEVICE_POWER|WAKE_LOCK|INSTALL_PACKAGES|ALERT_WINDOW|FOREGROUND|DEVICE_ADMIN|SCREEN_O' dumpsys package "$ORIGINAL"
   part "Apps and screen in the last day" 90 "type=(SCREEN|KEYGUARD|DEVICE)|($both).*type=|type=.*($both)" dumpsys usagestats
+  part "May this app come back by itself" 3 . appops get "$APP" SYSTEM_ALERT_WINDOW
   part "Apps stopped or crashed" 30 "am_(crash|anr|kill|proc_died|proc_start|low_memory|wtf).*($both)|am_low_memory" logcat -b events -d -v time
   part "Crash details" 30 . logcat -b crash -d -v time -t 60
   part "Timers of the original" 20 "$ORIGINAL" dumpsys alarm
   part "Screen power" 12 'mWakefulness=|mLastWakeTime|mLastSleepTime|mLastSleepReason|mLastWakeUp|mScreenOffTimeout|mStayOn|Wake Locks|WAKE_LOCK' dumpsys power
   part "Screen settings" 8 'screen_|dim|sleep' settings list system
+}
+
+# Does what happens each night and morning, with the original app in front as the hard case.
+try_waking() {
+  on_calendar input keyevent KEYCODE_HOME
+  sleep 3
+  echo "Turning the screen off for a few seconds..."
+  on_calendar input keyevent KEYCODE_SLEEP
+  sleep 5
+  on_calendar input keyevent KEYCODE_WAKEUP
+  echo "It's on again. Waiting for the calendar..."
+  sleep 22
+  if on_calendar dumpsys activity activities | grep mResumedActivity | grep -q "$APP/"; then
+    echo "It works: the calendar came back by itself."
+  else
+    echo "The calendar didn't come back. Run: ./android/calendar.sh report"
+    return 1
+  fi
 }
 
 [ $# -gt 0 ] || usage
@@ -127,6 +148,8 @@ case "$1" in
   install)
     [ $# -eq 2 ] || usage
     adb -s "$CALENDAR" install -r "$2"
+    # Lets the app put itself back on the screen after the original wakes it.
+    on_calendar appops set "$APP" SYSTEM_ALERT_WINDOW allow
     # A page copied over earlier would hide the one in the new app.
     on_calendar rm -rf /sdcard/Android/data/com.baird.calendar/files/page
     open_app
@@ -163,6 +186,9 @@ case "$1" in
     connect_page
     ask_calendar -o /dev/null -X PUT -H 'X-Calendar: 1' --data-binary "@$BACKUP" "$PAGE/api/store"
     open_app --ez reload true
+    ;;
+  wake)
+    try_waking
     ;;
   report)
     report >"$FOLDER/calendar-report.txt"

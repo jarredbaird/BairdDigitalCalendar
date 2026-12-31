@@ -167,6 +167,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        CalendarApp.showing = true;
+    }
+
+    @Override
+    protected void onPause() {
+        CalendarApp.showing = false;
+        super.onPause();
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused) {
