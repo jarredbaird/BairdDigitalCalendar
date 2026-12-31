@@ -3,11 +3,15 @@ import { problemText } from "../lib/api";
 import {
   addTask,
   completeTask,
+  fieldsForView,
+  FieldValue,
   isTaskOf,
   listMembers,
   listTasks,
   setStatus,
   Task,
+  TaskHome,
+  taskHome,
 } from "../lib/clickup";
 import { dayKey, dayLabel, fromDayKey, nearDayLabel, timeLabel } from "../lib/dates";
 import { useNow } from "../lib/hooks";
@@ -124,7 +128,14 @@ export default function TasksPage() {
   );
   const [adding, setAdding] = useState(false);
   const [failed, setFailed] = useState("");
+  const [note, setNote] = useState("");
   const [cheer, setCheer] = useState("");
+
+  useEffect(() => {
+    if (!note) return;
+    const clear = setTimeout(() => setNote(""), 30 * 1000);
+    return () => clearTimeout(clear);
+  }, [note]);
 
   const starsFor = (task: Task) =>
     taskStars[task.id] ?? task.stars ?? settings.defaultStars;
@@ -161,6 +172,35 @@ export default function TasksPage() {
     }
     // A repeating task comes back with its next date.
     reload();
+  };
+
+  /** Says where a new task went when it isn't on the screen. */
+  const added = async (task: { id: string; name: string; due: Date | null }) => {
+    const source = settings.taskSource!;
+    setAdding(false);
+    setNote("");
+    const shows = async () => {
+      const found = await listTasks(source);
+      setTasks(found.tasks);
+      return found.more || found.tasks.some((t) => t.id === task.id);
+    };
+    try {
+      // ClickUp can take a moment to put a new task in its views.
+      if (!(await shows())) {
+        await new Promise((done) => setTimeout(done, 3000));
+        if (!(await shows())) {
+          setNote(
+            `“${task.name}” is in ClickUp, but ${source.name} is set up not to show it.`,
+          );
+          return;
+        }
+      }
+    } catch {
+      // It's saved. The list catches up at the next refresh.
+    }
+    if (filter === "now" && task.due && dayKey(task.due) > dayKey(new Date())) {
+      setNote(`“${task.name}” is saved. It's under All until the day it's due.`);
+    }
   };
 
   const undo = async (entry: StarEntry) => {
@@ -232,6 +272,7 @@ export default function TasksPage() {
         />
       </header>
       {(failed || problem) && <p className="notice">{failed || problem}</p>}
+      {note && <p className="hint">{note}</p>}
       {more && <p className="hint">This list is long. The first 500 tasks are here.</p>}
 
       <div className="columns page-body">
@@ -294,14 +335,15 @@ export default function TasksPage() {
         ))}
       </div>
 
-      {settings.taskSource.kind === "list" && (
-        <button
-          className="add-button"
-          aria-label="Add task"
-          onClick={() => setAdding(true)}>
-          +
-        </button>
-      )}
+      <button
+        className="add-button"
+        aria-label="Add task"
+        onClick={() => {
+          setNote("");
+          setAdding(true);
+        }}>
+        +
+      </button>
       {cheer && <div className="cheer">{cheer}</div>}
       {opened && (
         <TaskDetails
@@ -316,14 +358,12 @@ export default function TasksPage() {
       )}
       {adding && (
         <NewTask
-          listId={settings.taskSource.id}
+          source={settings.taskSource}
+          tasks={tasks}
           people={people.filter((p) => !p.hidden)}
           defaultStars={settings.defaultStars}
           onClose={() => setAdding(false)}
-          onSaved={() => {
-            setAdding(false);
-            reload();
-          }}
+          onSaved={added}
         />
       )}
     </div>
@@ -394,12 +434,16 @@ function TaskDetails(props: {
 }
 
 function NewTask(props: {
-  listId: string;
+  source: NonNullable<Settings["taskSource"]>;
+  tasks: Task[];
   people: Person[];
   defaultStars: number;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (task: { id: string; name: string; due: Date | null }) => void;
 }) {
+  const [home, setHome] = useState<TaskHome | null>(null);
+  const [listId, setListId] = useState("");
+  const [fields, setFields] = useState<FieldValue[] | null>(null);
   const [name, setName] = useState("");
   const [personIds, setPersonIds] = useState<string[]>([]);
   const [due, setDue] = useState("");
@@ -408,23 +452,56 @@ function NewTask(props: {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
 
+  useEffect(() => {
+    let current = true;
+    taskHome(props.source, props.tasks).then(
+      (found) => {
+        if (!current) return;
+        setHome(found);
+        if (found.lists.length > 0) setListId(found.lists[0].id);
+        else setProblem("Pick a list in Settings to add the first task.");
+      },
+      (err) => current && setProblem(problemText(err, "ClickUp")),
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!home || !listId) return;
+    let current = true;
+    setFields(null);
+    fieldsForView(listId, home.filters).then(
+      (found) => current && setFields(found),
+      // Without them the task is still saved, and the page says if it's hidden.
+      () => current && setFields([]),
+    );
+    return () => {
+      current = false;
+    };
+  }, [home, listId]);
+
   const save = async () => {
+    if (!fields) return;
     if (!name.trim()) return setProblem("Give the task a name.");
     const chosen = props.people.filter((p) => personIds.includes(p.id));
     // Someone without a ClickUp account gets the task by its title.
     const named = chosen.find((person) => person.clickupIds.length === 0);
     setSaving(true);
     try {
-      const task = await addTask(props.listId, {
+      const dueDay = due ? fromDayKey(due) : null;
+      const task = await addTask(listId, {
         name: withPrefix(named, name.trim()),
         assignees: chosen.flatMap((person) => person.clickupIds.slice(0, 1)),
-        due: due ? fromDayKey(due) : null,
+        due: dueDay,
         priority,
+        fields,
       });
       if (stars !== props.defaultStars) {
         await taskStarsDoc.update((all) => ({ ...all, [task.id]: stars }));
       }
-      props.onSaved();
+      props.onSaved({ id: task.id, name: name.trim(), due: dueDay });
     } catch (err) {
       setProblem(problemText(err, "ClickUp"));
       setSaving(false);
@@ -461,10 +538,27 @@ function NewTask(props: {
         value={priority}
         onChange={setPriority}
       />
+      {home && home.lists.length > 1 && (
+        <Field label="List">
+          <select value={listId} onChange={(e) => setListId(e.target.value)}>
+            {home.lists.map((list) => (
+              <option key={list.id} value={list.id}>
+                {list.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {home?.viewName && fields && (
+        <p className="hint">
+          Goes to {home.lists.find((list) => list.id === listId)?.name}
+          {fields.map((field) => `, with ${field.name} set to ${field.valueName}`)}.
+        </p>
+      )}
       {problem && <p className="notice">{problem}</p>}
       <footer className="dialog-foot">
         <button onClick={props.onClose}>Cancel</button>
-        <button className="primary" disabled={saving} onClick={save}>
+        <button className="primary" disabled={saving || !fields} onClick={save}>
           {saving ? "Saving…" : "Save"}
         </button>
       </footer>
