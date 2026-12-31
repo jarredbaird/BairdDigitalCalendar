@@ -175,7 +175,8 @@ export type TaskHome = {
   lists: { id: string; name: string }[];
   /** The view's own name, or "" for a list. */
   viewName: string;
-  filters: ViewFilter[];
+  /** Each way into the view: filters that a task has to meet together. */
+  ways: ViewFilter[][];
 };
 
 export async function taskHome(
@@ -183,19 +184,17 @@ export async function taskHome(
   tasks: Task[],
 ): Promise<TaskHome> {
   if (source.kind === "list") {
-    return { lists: [{ id: source.id, name: source.name }], viewName: "", filters: [] };
+    return { lists: [{ id: source.id, name: source.name }], viewName: "", ways: [] };
   }
   const { view } = await api(`${CLICKUP}/view/${source.id}`);
-  const { op, fields = [], filter_group_ops: groupOps = [] } = view.filters || {};
-  // Where any one filter will do, there's no telling which one to meet.
-  const filters = op === "OR" || groupOps.includes("OR") ? [] : fields;
+  const ways = waysInto(view.filters || {});
   const LIST = 6;
   if (Number(view.parent?.type) === LIST) {
     const list = await api(`${CLICKUP}/list/${view.parent.id}`);
     return {
       lists: [{ id: String(view.parent.id), name: list.name }],
       viewName: view.name,
-      filters,
+      ways,
     };
   }
   // A view of a folder or space shows several lists. Offer the ones in it.
@@ -203,30 +202,77 @@ export async function taskHome(
   return {
     lists: Array.from(lists, ([id, name]) => ({ id, name })),
     viewName: view.name,
-    filters,
+    ways,
   };
 }
 
-/** The choices a view filters by, so that a task made in it shows in it. */
-export async function fieldsForView(
-  listId: string,
-  filters: ViewFilter[],
-): Promise<FieldValue[]> {
-  const wanted = filters.filter(
-    ({ field, op, values }) =>
-      field.startsWith("cf_") &&
-      op === "EQ" &&
-      Array.isArray(values) &&
-      values.length === 1 &&
-      values[0] != null,
-  );
-  if (wanted.length === 0) return [];
+type FilterGroup = (number | FilterGroup)[];
+
+/**
+ * ClickUp keeps "(A and B) or C" as the filters [A, B, C], the groups
+ * [[0, 1], [2]] and the words between them, ["AND", "OR"]. That's two ways in:
+ * A with B, or C.
+ */
+function waysInto(view: {
+  op?: string;
+  fields?: ViewFilter[];
+  filter_groups?: FilterGroup;
+  filter_group_ops?: string[];
+}): ViewFilter[][] {
+  const { op, fields = [] } = view;
+  if (!view.filter_groups?.length || !view.filter_group_ops?.length) {
+    return op === "OR" ? fields.map((filter) => [filter]) : [fields];
+  }
+  const words = [...view.filter_group_ops];
+  const waysOf = (item: number | FilterGroup): ViewFilter[][] => {
+    if (typeof item === "number") return [[fields[item]]];
+    let ways = waysOf(item[0]);
+    for (const next of item.slice(1)) {
+      const word = words.shift();
+      const more = waysOf(next);
+      ways =
+        word === "OR" ?
+          [...ways, ...more]
+        : ways.flatMap((way) => more.map((other) => [...way, ...other]));
+    }
+    return ways;
+  };
+  return waysOf(view.filter_groups);
+}
+
+/** ClickUp's custom fields for the tasks in a list. */
+export async function listFields(listId: string): Promise<any[]> {
   const data = await api(`${CLICKUP}/list/${listId}/field`);
+  return data.fields || [];
+}
+
+/** In a view, a name "is" what it holds, in capitals or not. */
+function nameMeets({ field, op, values }: ViewFilter, name: string): boolean {
+  return (
+    field === "name" &&
+    op === "EQ" &&
+    Array.isArray(values) &&
+    values.some((value) => name.toLowerCase().includes(String(value).toLowerCase()))
+  );
+}
+
+/** The choices that put a task with this name in the view it's made in. */
+export function fieldsForView(
+  ways: ViewFilter[][],
+  listFields: any[],
+  name: string,
+): FieldValue[] {
+  // A name like "G: Homework" can be enough by itself.
+  if (ways.some((way) => way.every((filter) => nameMeets(filter, name)))) return [];
+  const way = ways.find((filters) =>
+    filters.every((filter) => filter.field !== "name" || nameMeets(filter, name)),
+  );
   const found: FieldValue[] = [];
-  for (const filter of wanted) {
-    const field = (data.fields || []).find((f: any) => `cf_${f.id}` === filter.field);
+  for (const { field: key, op, values } of way || []) {
+    if (op !== "EQ" || !Array.isArray(values) || values.length !== 1) continue;
+    const field = listFields.find((f) => `cf_${f.id}` === key);
     if (field?.type !== "drop_down" && field?.type !== "labels") continue;
-    const value = String((filter.values as unknown[])[0]);
+    const value = String(values[0]);
     const options: any[] = field.type_config?.options || [];
     const option =
       options.find((o) => o.id === value) ||

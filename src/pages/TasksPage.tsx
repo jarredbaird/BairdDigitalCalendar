@@ -4,8 +4,8 @@ import {
   addTask,
   completeTask,
   fieldsForView,
-  FieldValue,
   isTaskOf,
+  listFields,
   listMembers,
   listTasks,
   setStatus,
@@ -443,7 +443,7 @@ function NewTask(props: {
 }) {
   const [home, setHome] = useState<TaskHome | null>(null);
   const [listId, setListId] = useState("");
-  const [fields, setFields] = useState<FieldValue[] | null>(null);
+  const [choices, setChoices] = useState<any[] | null>(null);
   const [name, setName] = useState("");
   const [personIds, setPersonIds] = useState<string[]>([]);
   const [due, setDue] = useState("");
@@ -471,28 +471,31 @@ function NewTask(props: {
   useEffect(() => {
     if (!home || !listId) return;
     let current = true;
-    setFields(null);
-    fieldsForView(listId, home.filters).then(
-      (found) => current && setFields(found),
+    setChoices(null);
+    listFields(listId).then(
+      (found) => current && setChoices(found),
       // Without them the task is still saved, and the page says if it's hidden.
-      () => current && setFields([]),
+      () => current && setChoices([]),
     );
     return () => {
       current = false;
     };
   }, [home, listId]);
 
+  const chosen = props.people.filter((p) => personIds.includes(p.id));
+  // Someone without a ClickUp account gets the task by its title.
+  const named = chosen.find((person) => person.clickupIds.length === 0);
+  const title = withPrefix(named, name.trim());
+  const fields = home && choices && fieldsForView(home.ways, choices, title);
+
   const save = async () => {
     if (!fields) return;
     if (!name.trim()) return setProblem("Give the task a name.");
-    const chosen = props.people.filter((p) => personIds.includes(p.id));
-    // Someone without a ClickUp account gets the task by its title.
-    const named = chosen.find((person) => person.clickupIds.length === 0);
     setSaving(true);
     try {
       const dueDay = due ? fromDayKey(due) : null;
       const task = await addTask(listId, {
-        name: withPrefix(named, name.trim()),
+        name: title,
         assignees: chosen.flatMap((person) => person.clickupIds.slice(0, 1)),
         due: dueDay,
         priority,
