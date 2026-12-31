@@ -4,3 +4,4 @@ dist
 android/build
 server/data
 calendar-backup.json*
+calendar-report.txt

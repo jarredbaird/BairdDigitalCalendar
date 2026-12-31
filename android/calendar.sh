@@ -7,6 +7,7 @@
 #   ./android/calendar.sh page                         build the page from this folder and show it
 #   ./android/calendar.sh backup                       save the stars, recipes and meals to calendar-backup.json
 #   ./android/calendar.sh restore                      put calendar-backup.json back on the calendar
+#   ./android/calendar.sh report                       save what the calendar did lately, changes nothing
 #   ./android/calendar.sh keep                         make it the home screen, switch the original off
 #   ./android/calendar.sh undo                         switch the original back on, remove this app
 set -euo pipefail
@@ -22,7 +23,7 @@ on_calendar() { adb -s "$CALENDAR" shell -n "$@"; }
 open_app() { on_calendar am start -n "$APP/.MainActivity" "$@"; }
 
 usage() {
-  sed -n '2,12s/^# \{0,1\}//p' "$0"
+  sed -n '2,13s/^# \{0,1\}//p' "$0"
   exit 1
 }
 
@@ -87,6 +88,38 @@ back_up() {
   fi
 }
 
+# One part of the report: a heading, then the last lines of a command's answer that match.
+part() {
+  local title="$1" lines="$2" pattern="$3" LC_ALL=C
+  export LC_ALL
+  shift 3
+  echo
+  echo "== $title"
+  { on_calendar "$@" 2>&1 || true; } | tr -d '\r' | grep -E "$pattern" | cut -c1-240 | tail -n "$lines" ||
+    echo "(nothing)"
+}
+
+# Only reads. Says which app was on the screen when, and whether the calendar restarted.
+report() {
+  local both="$APP|$ORIGINAL"
+  part "Time on the calendar" 1 . date
+  part "Running since" 2 . uptime
+  part "Why it last started" 5 'boot.*reason' getprop
+  part "Times started" 1 . settings get global boot_count
+  part "On the screen now" 3 'mResumedActivity|mFocusedApp' dumpsys activity activities
+  part "Home screen" 3 . cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+  part "This app" 6 'versionName|InstallTime|lastUpdateTime|enabled=' dumpsys package "$APP"
+  part "Original app" 6 'versionName|InstallTime|lastUpdateTime|enabled=' dumpsys package "$ORIGINAL"
+  part "Other apps from its maker" 10 'fujia|softwinner|allwinner' pm list packages
+  part "What the original may do" 25 'BOOT|SHUTDOWN|REBOOT|DEVICE_POWER|WAKE_LOCK|INSTALL_PACKAGES|ALERT_WINDOW|FOREGROUND|DEVICE_ADMIN|SCREEN_O' dumpsys package "$ORIGINAL"
+  part "Apps and screen in the last day" 90 "type=(SCREEN|KEYGUARD|DEVICE)|($both).*type=|type=.*($both)" dumpsys usagestats
+  part "Apps stopped or crashed" 30 "am_(crash|anr|kill|proc_died|proc_start|low_memory|wtf).*($both)|am_low_memory" logcat -b events -d -v time
+  part "Crash details" 30 . logcat -b crash -d -v time -t 60
+  part "Timers of the original" 20 "$ORIGINAL" dumpsys alarm
+  part "Screen power" 12 'mWakefulness=|mLastWakeTime|mLastSleepTime|mLastSleepReason|mLastWakeUp|mScreenOffTimeout|mStayOn|Wake Locks|WAKE_LOCK' dumpsys power
+  part "Screen settings" 8 'screen_|dim|sleep' settings list system
+}
+
 [ $# -gt 0 ] || usage
 adb connect "$CALENDAR"
 
@@ -130,6 +163,11 @@ case "$1" in
     connect_page
     ask_calendar -o /dev/null -X PUT -H 'X-Calendar: 1' --data-binary "@$BACKUP" "$PAGE/api/store"
     open_app --ez reload true
+    ;;
+  report)
+    report >"$FOLDER/calendar-report.txt"
+    pbcopy <"$FOLDER/calendar-report.txt" 2>/dev/null && echo "Copied. Paste it wherever you want to send it."
+    echo "Saved to $FOLDER/calendar-report.txt"
     ;;
   keep)
     open_app --ez home true
