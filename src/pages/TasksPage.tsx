@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { problemText } from "../lib/api";
 import {
   addTask,
+  changeTask,
   completeTask,
   fieldsForView,
   isTaskOf,
@@ -9,6 +10,7 @@ import {
   listFields,
   listMembers,
   listTasks,
+  setFields,
   setStatus,
   Task,
   TaskHome,
@@ -16,7 +18,13 @@ import {
 } from "../lib/clickup";
 import { dayKey, dayLabel, fromDayKey, nearDayLabel, timeLabel } from "../lib/dates";
 import { useNow } from "../lib/hooks";
-import { newPerson, starTotal, withoutPrefix, withPrefix } from "../lib/people";
+import {
+  newPerson,
+  personOfTitle,
+  starTotal,
+  withoutPrefix,
+  withPrefix,
+} from "../lib/people";
 import {
   newId,
   peopleDoc,
@@ -34,6 +42,7 @@ import {
   Face,
   Field,
   Group,
+  NOBODY,
   PeoplePicker,
   Stepper,
 } from "../ui";
@@ -142,7 +151,7 @@ export default function TasksPage() {
   const starsFor = (task: Task) =>
     taskStars[task.id] ?? task.stars ?? settings.defaultStars;
 
-  const complete = async (task: Task, person?: Person) => {
+  const complete = async (task: Task, person?: Person, stars = starsFor(task)) => {
     setOpened(null);
     setFailed("");
     setTasks((all) => all.filter((t) => t.id !== task.id));
@@ -155,7 +164,7 @@ export default function TasksPage() {
       );
       return;
     }
-    const amount = person ? starsFor(task) : 0;
+    const amount = person ? stars : 0;
     await starsDoc.update((entries) => [
       ...entries,
       {
@@ -176,17 +185,20 @@ export default function TasksPage() {
     reload();
   };
 
+  const isShowing = async (taskId: string) => {
+    const found = await listTasks(settings.taskSource!);
+    setTasks(found.tasks);
+    return found.more || found.tasks.some((task) => task.id === taskId);
+  };
+  const hiddenNote = (name: string) =>
+    `“${name}” is in ClickUp, but ${settings.taskSource!.name} is set up not to show it.`;
+
   /** Says where a new task went when it isn't on the screen. */
   const added = async (task: NewTaskSaved) => {
-    const source = settings.taskSource!;
     setAdding(false);
     setNote("");
-    const shows = async () => {
-      const found = await listTasks(source);
-      setTasks(found.tasks);
-      return found.more || found.tasks.some((t) => t.id === task.id);
-    };
-    const hidden = `“${task.name}” is in ClickUp, but ${source.name} is set up not to show it.`;
+    const shows = () => isShowing(task.id);
+    const hidden = hiddenNote(task.name);
     task.kept.then(async (changed) => {
       if (changed && (await shows())) setNote((now) => (now === hidden ? "" : now));
     }).catch(() => {});
@@ -203,6 +215,19 @@ export default function TasksPage() {
       setNote(`“${task.name}” is saved. It's under All until the day it's due.`);
     } else if (task.unassigned && !settings.showUnassigned) {
       setNote(`“${task.name}” is saved. To see it, turn on Unassigned in Settings.`);
+    }
+  };
+
+  /** Shows a changed task in its new column at once, then checks ClickUp. */
+  const changed = async (task: Task) => {
+    setNote("");
+    setTasks((all) => all.map((t) => (t.id === task.id ? task : t)));
+    // ClickUp can take a moment to change its views.
+    await new Promise((done) => setTimeout(done, 4000));
+    try {
+      if (!(await isShowing(task.id))) setNote(hiddenNote(task.name));
+    } catch {
+      // It's saved. The list catches up at the next refresh.
     }
   };
 
@@ -350,13 +375,24 @@ export default function TasksPage() {
       {cheer && <div className="cheer">{cheer}</div>}
       {opened && (
         <TaskDetails
+          source={settings.taskSource}
           task={opened.task}
-          person={opened.person}
           people={people.filter((p) => !p.hidden)}
           stars={starsFor(opened.task)}
           now={now}
           onClose={() => setOpened(null)}
-          onComplete={(person) => complete(opened.task, person)}
+          onSaved={(task, inClickUp) => {
+            setOpened(null);
+            if (inClickUp) changed(task);
+          }}
+          onComplete={(task, chosen, stars) =>
+            // Someone who still has it keeps the credit for their column.
+            complete(
+              task,
+              chosen.find((p) => p.id === opened.person?.id) || chosen[0],
+              stars,
+            )
+          }
         />
       )}
       {adding && (
@@ -381,26 +417,110 @@ function dueLabel(task: Task, now: Date): string {
   return task.dueHasTime ? `${day}, ${timeLabel(due)}` : day;
 }
 
+async function joinView(source: NonNullable<Settings["taskSource"]>, task: Task) {
+  const home = await taskHome(source, [task]);
+  await setFields(task.id, fieldsForView(home.ways, await listFields(task.listId)));
+}
+
 function TaskDetails(props: {
+  source: NonNullable<Settings["taskSource"]>;
   task: Task;
-  person?: Person;
   people: Person[];
   stars: number;
   now: Date;
   onClose: () => void;
-  onComplete: (person?: Person) => void;
+  /** With whether ClickUp has something new, or only the stars changed. */
+  onSaved: (task: Task, inClickUp: boolean) => void;
+  onComplete: (task: Task, people: Person[], stars: number) => void;
 }) {
-  const { task } = props;
-  const [doneBy, setDoneBy] = useState<string[]>(
-    props.person ? [props.person.id] : [],
-  );
-  const setStars = (stars: number) =>
-    taskStarsDoc.update((all) => ({ ...all, [task.id]: stars }));
+  const { task, people } = props;
+  const byTitle = personOfTitle(people, task.name);
+  const before = people.filter((p) => isTaskOf(p, task)).map((p) => p.id);
+  const nameBefore = withoutPrefix(byTitle, task.name);
+  const [name, setName] = useState(nameBefore);
+  const [personIds, setPersonIds] = useState(before.length > 0 ? before : [NOBODY]);
+  const [stars, setStars] = useState(props.stars);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  const hasAccount = (id: string) =>
+    (people.find((p) => p.id === id)?.clickupIds.length || 0) > 0;
+  const choose = (ids: string[]) => {
+    // A title has room for one letter, so the last one picked by title stays.
+    const titled = ids.filter((id) => id !== NOBODY && !hasAccount(id));
+    const last = titled[titled.length - 1];
+    setPersonIds(ids.filter((id) => !titled.includes(id) || id === last));
+  };
+
+  /** What the task is after saving, or null if that didn't work. */
+  const save = async (): Promise<Task | null> => {
+    const title = name.trim();
+    if (!title) {
+      setProblem("Give the task a name.");
+      return null;
+    }
+    if (personIds.length === 0) {
+      setProblem("Pick who it's for, or Unassigned.");
+      return null;
+    }
+    const nobody = personIds.includes(NOBODY);
+    const moved =
+      nobody ? before.length > 0 : [...personIds].sort().join() !== [...before].sort().join();
+    setProblem("");
+    setSaving(true);
+    try {
+      let saved = task;
+      if (moved || title !== nameBefore) {
+        const chosen = people.filter((p) => personIds.includes(p.id));
+        const has = (p: Person) =>
+          task.assignees.some((user) => p.clickupIds.includes(user.id));
+        const assign = chosen
+          .filter((p) => p.clickupIds.length > 0 && !has(p))
+          .map((p) => p.clickupIds[0]);
+        const unassign = task.assignees
+          .map((user) => user.id)
+          .filter(
+            (id) =>
+              nobody ||
+              people.some((p) => p.clickupIds.includes(id) && !chosen.includes(p)),
+          );
+        const titled = moved ? chosen.find((p) => p.clickupIds.length === 0) : byTitle;
+        const newName = withPrefix(titled, title);
+        await changeTask(task.id, { name: newName, assign, unassign });
+        saved = {
+          ...task,
+          name: newName,
+          assignees: [
+            ...task.assignees.filter((user) => !unassign.includes(user.id)),
+            ...chosen
+              .filter((p) => assign.includes(p.clickupIds[0]))
+              .map((p) => ({ id: p.clickupIds[0], name: p.name })),
+          ],
+        };
+        // "G: Homework" can be in a view for its letter alone. Without the
+        // letter, it needs the choices that the view asks of the others.
+        if (byTitle && !titled) {
+          await joinView(props.source, saved).catch(() => {
+            // It's saved. The page says if the view leaves it out.
+          });
+        }
+      }
+      if (stars !== props.stars) {
+        await taskStarsDoc.update((all) => ({ ...all, [task.id]: stars }));
+      }
+      return saved;
+    } catch (err) {
+      setProblem(`That wasn't saved. ${problemText(err, "ClickUp")}`);
+      setSaving(false);
+      return null;
+    }
+  };
 
   return (
-    <Dialog
-      title={withoutPrefix(props.person, task.name)}
-      onClose={props.onClose}>
+    <Dialog title="Task" onClose={props.onClose}>
+      <Field label="Name">
+        <input value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
       <p className="hint">
         {[
           task.listName,
@@ -412,24 +532,41 @@ function TaskDetails(props: {
           .join(" · ")}
       </p>
       {task.description && <p className="notes">{task.description}</p>}
-      <Group label="Stars for finishing it">
-        <Stepper value={props.stars} min={0} max={100} onChange={setStars} />
-      </Group>
-      <Group label="Who did it?">
+      <Group label="Who it's for">
         <PeoplePicker
-          one
-          people={props.people}
-          chosen={doneBy}
-          onChange={setDoneBy}
+          people={people}
+          chosen={personIds}
+          onChange={choose}
+          nobody="Unassigned"
         />
       </Group>
+      <Group label="Stars for finishing it">
+        <Stepper value={stars} min={0} max={100} onChange={setStars} />
+      </Group>
+      {personIds.includes(NOBODY) && (
+        <p className="hint">Nobody gets the stars while it's unassigned.</p>
+      )}
+      {problem && <p className="notice">{problem}</p>}
       <footer className="dialog-foot">
+        <button onClick={props.onClose}>Cancel</button>
+        <button
+          disabled={saving}
+          onClick={async () => {
+            const saved = await save();
+            if (saved) props.onSaved(saved, saved !== task);
+          }}>
+          Save
+        </button>
         <button
           className="primary"
-          onClick={() =>
-            props.onComplete(props.people.find((p) => p.id === doneBy[0]))
-          }>
-          {doneBy.length > 0 ? "Done" : "Done, no stars"}
+          disabled={saving}
+          onClick={async () => {
+            const saved = await save();
+            if (!saved) return;
+            const chosen = people.filter((p) => personIds.includes(p.id));
+            props.onComplete(saved, chosen, stars);
+          }}>
+          Save and complete
         </button>
       </footer>
     </Dialog>

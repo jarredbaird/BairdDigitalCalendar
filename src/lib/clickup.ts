@@ -309,6 +309,37 @@ export function addTask(
   });
 }
 
+/** Changes the name and who has it. Anyone not mentioned keeps the task. */
+export function changeTask(
+  taskId: string,
+  change: { name: string; assign: number[]; unassign: number[] },
+) {
+  return api(`${CLICKUP}/task/${taskId}`, {
+    method: "PUT",
+    body: {
+      name: change.name,
+      assignees: { add: change.assign, rem: change.unassign },
+    },
+  });
+}
+
+/** Sets the choices that a task doesn't have yet, and says how many. */
+export async function setFields(taskId: string, fields: FieldValue[]): Promise<number> {
+  if (fields.length === 0) return 0;
+  const task = await api(`${CLICKUP}/task/${taskId}`);
+  const missing = fields.filter((field) => {
+    const now = (task.custom_fields || []).find((f: any) => f.id === field.id)?.value;
+    return ![String(field.value), String(field.orderindex)].includes(String(now));
+  });
+  for (const { id, value } of missing) {
+    await api(`${CLICKUP}/task/${taskId}/field/${id}`, {
+      method: "POST",
+      body: { value },
+    });
+  }
+  return missing.length;
+}
+
 /** Seconds between looks at a new task. An automation can take a while. */
 const LOOKS = [2, 2, 3, 5, 8, 15, 30, 60];
 
@@ -323,19 +354,8 @@ export async function keepFields(taskId: string, fields: FieldValue[]) {
   for (const seconds of LOOKS) {
     await new Promise((done) => setTimeout(done, seconds * 1000));
     try {
-      const task = await api(`${CLICKUP}/task/${taskId}`);
-      const lost = fields.filter((field) => {
-        const now = (task.custom_fields || []).find((f: any) => f.id === field.id)?.value;
-        return ![String(field.value), String(field.orderindex)].includes(String(now));
-      });
-      if (lost.length === 0 && changed) return true;
-      for (const { id, value } of lost) {
-        await api(`${CLICKUP}/task/${taskId}/field/${id}`, {
-          method: "POST",
-          body: { value },
-        });
-        changed = true;
-      }
+      if ((await setFields(taskId, fields)) > 0) changed = true;
+      else if (changed) return true;
     } catch {
       // Look again next time.
     }
