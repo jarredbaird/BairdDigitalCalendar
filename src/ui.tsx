@@ -135,18 +135,25 @@ export function Face(props: { person: Person; big?: boolean }) {
 }
 
 /** Pick people by tapping them. */
+/** Chosen in a PeoplePicker when it's for nobody in particular. */
+export const NOBODY = "";
+
 export function PeoplePicker(props: {
   people: Person[];
   chosen: string[];
   onChange: (chosen: string[]) => void;
   one?: boolean;
+  /** Adds a last choice for nobody, with this name. */
+  nobody?: string;
 }) {
   const tap = (id: string) => {
     const on = props.chosen.includes(id);
-    if (props.one) props.onChange(on ? [] : [id]);
+    if (props.one || id === NOBODY) props.onChange(on ? [] : [id]);
     else
       props.onChange(
-        on ? props.chosen.filter((c) => c !== id) : [...props.chosen, id],
+        on ?
+          props.chosen.filter((c) => c !== id)
+        : [...props.chosen.filter((c) => c !== NOBODY), id],
       );
   };
   return (
@@ -160,6 +167,14 @@ export function PeoplePicker(props: {
           <Face person={person} /> {person.name}
         </button>
       ))}
+      {props.nobody && (
+        <button
+          type="button"
+          className={`chip ${props.chosen.includes(NOBODY) ? "on" : ""}`}
+          onClick={() => tap(NOBODY)}>
+          {props.nobody}
+        </button>
+      )}
     </div>
   );
 }

@@ -3,8 +3,8 @@ import { hasPrefix } from "./people";
 import { Person, Settings } from "./store";
 
 const CLICKUP = "/api/clickup";
-/** A list can hold thousands of tasks. The wall shows the first 500. */
-const MAX_PAGES = 5;
+/** A list can hold thousands of tasks. The wall reads the first 500. */
+const MAX_TASKS = 500;
 
 export type ClickUpMember = { id: number; name: string };
 
@@ -92,13 +92,15 @@ export async function listTasks(
   source: NonNullable<Settings["taskSource"]>,
 ): Promise<{ tasks: Task[]; more: boolean }> {
   const tasks: Task[] = [];
-  for (let page = 0; page < MAX_PAGES; page++) {
+  let read = 0;
+  for (let page = 0; read < MAX_TASKS; page++) {
     const data = await api(
       source.kind === "view" ?
         `${CLICKUP}/view/${source.id}/task?page=${page}`
       : `${CLICKUP}/list/${source.id}/task?page=${page}&order_by=due_date&subtasks=true&include_timl=true`,
     );
     const items: any[] = data.tasks || [];
+    read += items.length;
     for (const item of items) {
       const type = item.status?.type;
       if (type !== "closed" && type !== "done") tasks.push(toTask(item));
@@ -164,6 +166,8 @@ export function setStatus(taskId: string, status: string) {
 export type FieldValue = {
   id: string;
   value: string | string[];
+  /** ClickUp gives a choice back by its place among the others. */
+  orderindex?: number;
   name: string;
   valueName: string;
 };
@@ -246,43 +250,34 @@ export async function listFields(listId: string): Promise<any[]> {
   return data.fields || [];
 }
 
-/** In a view, a name "is" what it holds, in capitals or not. */
-function nameMeets({ field, op, values }: ViewFilter, name: string): boolean {
-  return (
-    field === "name" &&
-    op === "EQ" &&
-    Array.isArray(values) &&
-    values.some((value) => name.toLowerCase().includes(String(value).toLowerCase()))
-  );
-}
-
-/** The choices that put a task with this name in the view it's made in. */
-export function fieldsForView(
-  ways: ViewFilter[][],
-  listFields: any[],
-  name: string,
-): FieldValue[] {
-  // A name like "G: Homework" can be enough by itself.
-  if (ways.some((way) => way.every((filter) => nameMeets(filter, name)))) return [];
-  const way = ways.find((filters) =>
-    filters.every((filter) => filter.field !== "name" || nameMeets(filter, name)),
-  );
+/** The choices that put a new task in the view it's made in. */
+export function fieldsForView(ways: ViewFilter[][], listFields: any[]): FieldValue[] {
+  // A way in that asks for a name, like "G:", is met by the name alone.
+  const way = ways.find((filters) => filters.every((f) => f.field !== "name")) || [];
   const found: FieldValue[] = [];
-  for (const { field: key, op, values } of way || []) {
-    if (op !== "EQ" || !Array.isArray(values) || values.length !== 1) continue;
+  for (const { field: key, op, values } of way) {
+    if (!Array.isArray(values) || values.length !== 1) continue;
     const field = listFields.find((f) => `cf_${f.id}` === key);
     if (field?.type !== "drop_down" && field?.type !== "labels") continue;
-    const value = String(values[0]);
     const options: any[] = field.type_config?.options || [];
+    const nameOf = (option: any) => String(option.name || option.label);
+    const asked =
+      options.find((o) => o.id === values[0]) ||
+      options.find((o) => String(o.orderindex) === String(values[0]));
+    if (!asked) continue;
+    // "Work type is not Development" is met by a choice called "Not Development".
+    const opposite = `not ${nameOf(asked)}`.toLowerCase();
     const option =
-      options.find((o) => o.id === value) ||
-      options.find((o) => String(o.orderindex) === value);
+      op === "EQ" ? asked
+      : op === "NOT" ? options.find((o) => nameOf(o).toLowerCase() === opposite)
+      : undefined;
     if (!option) continue;
     found.push({
       id: field.id,
       value: field.type === "labels" ? [option.id] : option.id,
+      orderindex: option.orderindex,
       name: field.name,
-      valueName: option.name || option.label,
+      valueName: nameOf(option),
     });
   }
   return found;
@@ -312,6 +307,40 @@ export function addTask(
         : undefined,
     },
   });
+}
+
+/** Seconds between looks at a new task. An automation can take a while. */
+const LOOKS = [2, 2, 3, 5, 8, 15, 30, 60];
+
+/**
+ * A list can have an automation that gives every new task its own choices, like
+ * GTD: Inbox, just after it's made. This puts back the ones made here. True if
+ * it had to.
+ */
+export async function keepFields(taskId: string, fields: FieldValue[]) {
+  if (fields.length === 0) return false;
+  let changed = false;
+  for (const seconds of LOOKS) {
+    await new Promise((done) => setTimeout(done, seconds * 1000));
+    try {
+      const task = await api(`${CLICKUP}/task/${taskId}`);
+      const lost = fields.filter((field) => {
+        const now = (task.custom_fields || []).find((f: any) => f.id === field.id)?.value;
+        return ![String(field.value), String(field.orderindex)].includes(String(now));
+      });
+      if (lost.length === 0 && changed) return true;
+      for (const { id, value } of lost) {
+        await api(`${CLICKUP}/task/${taskId}/field/${id}`, {
+          method: "POST",
+          body: { value },
+        });
+        changed = true;
+      }
+    } catch {
+      // Look again next time.
+    }
+  }
+  return changed;
 }
 
 /** The assignee decides the column. A title like "G: Homework" does too. */

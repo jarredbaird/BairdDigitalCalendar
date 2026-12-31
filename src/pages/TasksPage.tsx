@@ -5,6 +5,7 @@ import {
   completeTask,
   fieldsForView,
   isTaskOf,
+  keepFields,
   listFields,
   listMembers,
   listTasks,
@@ -48,6 +49,7 @@ function useTasks(source: Settings["taskSource"]) {
 
   useEffect(() => {
     setTasks([]);
+    setMore(false);
   }, [key]);
 
   useEffect(() => {
@@ -175,7 +177,7 @@ export default function TasksPage() {
   };
 
   /** Says where a new task went when it isn't on the screen. */
-  const added = async (task: { id: string; name: string; due: Date | null }) => {
+  const added = async (task: NewTaskSaved) => {
     const source = settings.taskSource!;
     setAdding(false);
     setNote("");
@@ -184,22 +186,23 @@ export default function TasksPage() {
       setTasks(found.tasks);
       return found.more || found.tasks.some((t) => t.id === task.id);
     };
+    const hidden = `“${task.name}” is in ClickUp, but ${source.name} is set up not to show it.`;
+    task.kept.then(async (changed) => {
+      if (changed && (await shows())) setNote((now) => (now === hidden ? "" : now));
+    }).catch(() => {});
     try {
       // ClickUp can take a moment to put a new task in its views.
       if (!(await shows())) {
-        await new Promise((done) => setTimeout(done, 3000));
-        if (!(await shows())) {
-          setNote(
-            `“${task.name}” is in ClickUp, but ${source.name} is set up not to show it.`,
-          );
-          return;
-        }
+        await new Promise((done) => setTimeout(done, 6000));
+        if (!(await shows())) return setNote(hidden);
       }
     } catch {
       // It's saved. The list catches up at the next refresh.
     }
     if (filter === "now" && task.due && dayKey(task.due) > dayKey(new Date())) {
       setNote(`“${task.name}” is saved. It's under All until the day it's due.`);
+    } else if (task.unassigned && !settings.showUnassigned) {
+      setNote(`“${task.name}” is saved. To see it, turn on Unassigned in Settings.`);
     }
   };
 
@@ -273,7 +276,7 @@ export default function TasksPage() {
       </header>
       {(failed || problem) && <p className="notice">{failed || problem}</p>}
       {note && <p className="hint">{note}</p>}
-      {more && <p className="hint">This list is long. The first 500 tasks are here.</p>}
+      {more && <p className="hint">This is a long one. The calendar read the first 500 tasks, finished ones too.</p>}
 
       <div className="columns page-body">
         {columns.map(({ person, tasks: theirs, done }) => (
@@ -433,13 +436,22 @@ function TaskDetails(props: {
   );
 }
 
+type NewTaskSaved = {
+  id: string;
+  name: string;
+  due: Date | null;
+  unassigned: boolean;
+  /** Whether its ClickUp choices had to be put back, once that's known. */
+  kept: Promise<boolean>;
+};
+
 function NewTask(props: {
   source: NonNullable<Settings["taskSource"]>;
   tasks: Task[];
   people: Person[];
   defaultStars: number;
   onClose: () => void;
-  onSaved: (task: { id: string; name: string; due: Date | null }) => void;
+  onSaved: (task: NewTaskSaved) => void;
 }) {
   const [home, setHome] = useState<TaskHome | null>(null);
   const [listId, setListId] = useState("");
@@ -482,29 +494,44 @@ function NewTask(props: {
     };
   }, [home, listId]);
 
-  const chosen = props.people.filter((p) => personIds.includes(p.id));
-  // Someone without a ClickUp account gets the task by its title.
-  const named = chosen.find((person) => person.clickupIds.length === 0);
-  const title = withPrefix(named, name.trim());
-  const fields = home && choices && fieldsForView(home.ways, choices, title);
+  const fields = home && choices && fieldsForView(home.ways, choices);
 
   const save = async () => {
     if (!fields) return;
     if (!name.trim()) return setProblem("Give the task a name.");
+    if (personIds.length === 0) {
+      return setProblem("Pick who it's for, or Unassigned.");
+    }
+    const chosen = props.people.filter((p) => personIds.includes(p.id));
+    // Someone without a ClickUp account gets the task by its title, so two of
+    // them get one each.
+    const byTitle = chosen.filter((person) => person.clickupIds.length === 0);
+    const dueDay = due ? fromDayKey(due) : null;
     setSaving(true);
     try {
-      const dueDay = due ? fromDayKey(due) : null;
-      const task = await addTask(listId, {
-        name: title,
-        assignees: chosen.flatMap((person) => person.clickupIds.slice(0, 1)),
-        due: dueDay,
-        priority,
-        fields,
-      });
-      if (stars !== props.defaultStars) {
-        await taskStarsDoc.update((all) => ({ ...all, [task.id]: stars }));
+      let saved: NewTaskSaved | null = null;
+      for (const person of byTitle.length > 0 ? byTitle : [undefined]) {
+        const { id } = await addTask(listId, {
+          name: withPrefix(person, name.trim()),
+          assignees: chosen.flatMap((p) => p.clickupIds.slice(0, 1)),
+          due: dueDay,
+          priority,
+          fields,
+        });
+        // If the next one fails, trying again shouldn't add this one twice.
+        if (person) setPersonIds((ids) => ids.filter((other) => other !== person.id));
+        if (stars !== props.defaultStars) {
+          await taskStarsDoc.update((all) => ({ ...all, [id]: stars }));
+        }
+        saved = {
+          id,
+          name: name.trim(),
+          due: dueDay,
+          unassigned: chosen.length === 0,
+          kept: keepFields(id, fields),
+        };
       }
-      props.onSaved({ id: task.id, name: name.trim(), due: dueDay });
+      props.onSaved(saved!);
     } catch (err) {
       setProblem(problemText(err, "ClickUp"));
       setSaving(false);
@@ -520,6 +547,7 @@ function NewTask(props: {
         people={props.people}
         chosen={personIds}
         onChange={setPersonIds}
+        nobody="Unassigned"
       />
       <div className="fields">
         <Field label="Due (optional)">
@@ -555,7 +583,9 @@ function NewTask(props: {
       {home?.viewName && fields && (
         <p className="hint">
           Goes to {home.lists.find((list) => list.id === listId)?.name}
-          {fields.map((field) => `, with ${field.name} set to ${field.valueName}`)}.
+          {fields.length > 0 &&
+            `, with ${fields.map((f) => `${f.name} set to ${f.valueName}`).join(" and ")}`}
+          .
         </p>
       )}
       {problem && <p className="notice">{problem}</p>}

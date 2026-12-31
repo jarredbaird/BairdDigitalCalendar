@@ -36,7 +36,7 @@ export function withoutPrefix(person: Person | undefined, title: string) {
 }
 
 export function withPrefix(person: Person | undefined, title: string) {
-  return person && person.prefix.trim() ?
+  return person && person.prefix.trim() && !hasPrefix(person, title) ?
       `${person.prefix.trim()} ${title}`
     : title;
 }
