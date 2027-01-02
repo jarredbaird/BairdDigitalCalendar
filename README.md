@@ -7,6 +7,7 @@ A family calendar for a wall display, made with Vite and React.
 - **Tasks**: a ClickUp list or view, with a column for each assignee. Finishing a task closes it in ClickUp and earns its stars.
 - **Stars**: star totals, rewards to redeem, and stars given or taken away.
 - **Meals**: recipes, a weekly meal plan, and a shopping list made from it.
+- **Countdowns**: how many days are left until birthdays, trips and other dates, once or every year. The nearest one shows on Home.
 - **Photos**: scan a code to choose photos from Google Photos on your phone.
 - **Settings**: accounts, which calendar and tasks to show, and the people in the family.
 
@@ -63,7 +64,7 @@ Wall calendar
 4. On the calendar, open Settings and pick what the Tasks page shows. The family calendar is found by itself.
 5. Leave the original app in place: its settings turn the screen off at night and on in the morning, and this app comes back by itself after each. `./android/calendar.sh keep` makes this app the home screen but ends those times. `./android/calendar.sh undo` removes this app and brings the original back.
 
-Stars, recipes and meals are kept only on the calendar. `./android/calendar.sh backup` saves a copy to `calendar-backup.json`.
+Stars, recipes, meals and countdowns are kept only on the calendar. `./android/calendar.sh backup` saves a copy to `calendar-backup.json`.
 
 After changing the React code, `./android/calendar.sh page` puts the new page on the calendar without a new app.
 

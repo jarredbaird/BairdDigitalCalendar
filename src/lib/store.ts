@@ -169,6 +169,16 @@ export type Meals = {
   bought: { week: string; lines: string[] };
 };
 
+export type Countdown = {
+  id: string;
+  title: string;
+  emoji: string;
+  /** The day, as YYYY-MM-DD. The year doesn't matter when it's yearly. */
+  date: string;
+  /** Comes round every year, like a birthday. */
+  yearly: boolean;
+};
+
 export const peopleDoc = new Doc<Person[]>("people", []);
 export const settingsDoc = new Doc<Settings>("settings", {
   calendarId: "",
@@ -196,6 +206,7 @@ export const mealsDoc = new Doc<Meals>("meals", {
   plan: [],
   bought: { week: "", lines: [] },
 });
+export const countdownsDoc = new Doc<Countdown[]>("countdowns", []);
 
 const docs = [
   peopleDoc,
@@ -205,6 +216,7 @@ const docs = [
   taskStarsDoc,
   recipesDoc,
   mealsDoc,
+  countdownsDoc,
 ] as Doc<any>[];
 
 export function familyCalendar(settings: Settings): GoogleCalendar {

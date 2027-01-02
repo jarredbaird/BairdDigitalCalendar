@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import NextCountdown from "../NextCountdown";
 import {
   addDays,
   dayLabel,
@@ -25,7 +27,7 @@ function weatherIcon(code: number): string {
   return "☁️";
 }
 
-function Clock() {
+function Clock(props: { children?: ReactNode }) {
   const now = useNow(1000);
   return (
     <section className="clock-block glass">
@@ -39,6 +41,7 @@ function Clock() {
           {dayLabel(now, { month: "long", day: "numeric" })}
         </div>
       </div>
+      {props.children}
     </section>
   );
 }
@@ -54,7 +57,9 @@ export default function HomePage() {
 
   return (
     <main className="dashboard">
-      <Clock />
+      <Clock>
+        <NextCountdown />
+      </Clock>
 
       <section className="weekly-grid">
         {shown === 0 && (

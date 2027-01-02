@@ -41,6 +41,10 @@ export const MealsIcon = icon(
   <path d="M7.5 3.5v17M5 3.5v4.2a2.5 2.5 0 0 0 5 0V3.5M16.5 20.5v-17c-2 1-3 3.4-3 6.3 0 2 1 3.2 3 3.2" />,
 );
 
+export const CountdownsIcon = icon(
+  <path d="M6.5 3.5h11M6.5 20.5h11M8 3.5v3c0 2.6 4 3.4 4 5.5s-4 2.9-4 5.5v3M16 3.5v3c0 2.6-4 3.4-4 5.5s4 2.9 4 5.5v3" />,
+);
+
 export const PhotosIcon = icon(
   <>
     <rect x={3.5} y={5} width={17} height={14} rx={2} />

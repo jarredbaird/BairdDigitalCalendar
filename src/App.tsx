@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SlidePhotos, usePreload, useSlides } from "./Background";
 import {
   CalendarIcon,
+  CountdownsIcon,
   HomeIcon,
   MealsIcon,
   PhotosIcon,
@@ -13,6 +14,7 @@ import { listPhotos } from "./lib/photos";
 import { useSwipe } from "./lib/hooks";
 import { useSaveProblem } from "./lib/store";
 import CalendarPage from "./pages/CalendarPage";
+import CountdownsPage from "./pages/CountdownsPage";
 import HomePage from "./pages/HomePage";
 import MealsPage from "./pages/MealsPage";
 import PhotosPage from "./pages/PhotosPage";
@@ -26,6 +28,7 @@ const PAGES = [
   { id: "tasks", icon: TasksIcon, label: "Tasks" },
   { id: "stars", icon: StarsIcon, label: "Stars" },
   { id: "meals", icon: MealsIcon, label: "Meals" },
+  { id: "countdowns", icon: CountdownsIcon, label: "Countdowns" },
   { id: "photos", icon: PhotosIcon, label: "Photos" },
   { id: "settings", icon: SettingsIcon, label: "Settings" },
 ] as const;
@@ -196,6 +199,7 @@ export default function App() {
           {page === "tasks" && <TasksPage />}
           {page === "stars" && <StarsPage />}
           {page === "meals" && <MealsPage />}
+          {page === "countdowns" && <CountdownsPage />}
           {page === "photos" && (
             <PhotosPage
               count={slides.length}
