@@ -1,20 +1,70 @@
 import express from 'express'
 import dotenv from 'dotenv'
 import crypto from 'crypto'
+import fs from 'fs'
+import { fileURLToPath } from 'url'
 
 dotenv.config()
 
 const app = express()
-app.use(express.json())
+app.use(express.json({ limit: '8mb' }))
+
+// Keeps other websites from reaching this server through a visitor's browser.
+app.use((req, res, next) => {
+  if (['localhost', '127.0.0.1'].includes(req.hostname)) return next()
+  res.status(403).json({ error: 'wrong host' })
+})
+
+// Another website can't add this header without this server's permission.
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.headers['x-calendar']) return next()
+  res.status(403).json({ error: 'not allowed' })
+})
 
 const PORT = process.env.PORT || 3000
 
 const stateStore = new Map()
 const tokenStore = {}
+// Google accounts by number, from "1": { tokens, email, sessionId }
+const googleAccounts = new Map()
 
-function googleAuthHeaders() {
-  return { Authorization: `Bearer ${tokenStore.google.access_token}` }
+// Finds the account a call names, or the first one.
+app.use(['/api/google', '/api/proxy'], (req, res, next) => {
+  req.account = String(req.headers['x-account'] || req.query.account || '1')
+  req.google = googleAccounts.get(req.account)
+  const everyAccount = req.path === '/photos' && !req.query.sessionId
+  if (!req.google && !everyAccount) return res.status(401).send({ error: 'not authed' })
+  next()
+})
+
+function googleAuthHeaders(google) {
+  return { Authorization: `Bearer ${google.tokens.access_token}` }
 }
+
+// The proxy adds the Google token, so it may only call Google's photo servers.
+function isGooglePhotoUrl(value) {
+  try {
+    const { protocol, hostname } = new URL(value)
+    return protocol === 'https:' && hostname.endsWith('.googleusercontent.com')
+  } catch {
+    return false
+  }
+}
+
+// Settings the page needs. The wall calendar answers this from its own copy.
+app.get('/api/config', (req, res) => {
+  const { WEATHER_LATITUDE, WEATHER_LONGITUDE } = process.env
+  // Both numbers may have been pasted on one line, as Google Maps copies them.
+  const place = `${WEATHER_LATITUDE} ${WEATHER_LONGITUDE}`.match(/-?\d+(\.\d+)?/g) || []
+  const [latitude, longitude] = place.length > 1 ? place.map(Number) : [null, null]
+  res.json({
+    latitude,
+    longitude,
+    google: googleAccounts.size > 0,
+    accounts: [...googleAccounts].map(([id, { email }]) => ({ id, email, signedIn: true })),
+    clickup: Boolean(tokenStore.clickup),
+  })
+})
 
 function randomState() {
   return crypto.randomBytes(16).toString('hex')
@@ -29,9 +79,9 @@ app.get('/auth/google', (req, res) => {
     redirect_uri: process.env.GOOGLE_REDIRECT_URI || `http://localhost:${PORT}/auth/google/callback`,
     response_type: 'code',
     scope:
-      'openid profile email https://www.googleapis.com/auth/photoslibrary.readonly https://www.googleapis.com/auth/photospicker.mediaitems.readonly https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+      'openid profile email https://www.googleapis.com/auth/photospicker.mediaitems.readonly https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly',
     access_type: 'offline',
-    prompt: 'consent',
+    prompt: 'select_account consent',
     state,
   })
   const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
@@ -66,8 +116,15 @@ app.get('/auth/google/callback', async (req, res) => {
       return res.status(tokenRes.status).json({ error: 'token exchange failed', details: tokenJson })
     }
     console.log('[Callback] Token received, storing...')
-    tokenStore.google = tokenJson
-    const redirectUrl = `${process.env.FRONTEND_ORIGIN || 'http://localhost:5173'}?authed=google`
+    const userRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+    })
+    const { email = '' } = await userRes.json()
+    const known = [...googleAccounts].find(([, account]) => account.email === email)
+    let id = 1
+    while (!known && googleAccounts.has(String(id))) id++
+    googleAccounts.set(known ? known[0] : String(id), { ...known?.[1], tokens: tokenJson, email })
+    const redirectUrl = `${process.env.FRONTEND_ORIGIN || 'http://localhost:5173'}/#settings`
     console.log('[Callback] Redirecting to:', redirectUrl)
     // Simple success response before redirecting
     res.send(`
@@ -90,60 +147,53 @@ app.get('/auth/google/callback', async (req, res) => {
   }
 })
 
-// Proxy endpoint to fetch Google Photos (using the new Photos Picker API scope)
-app.get('/api/google/photos', async (req, res) => {
-  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
-  try {
-    const sessionId = req.query.sessionId || tokenStore.googleSessionId
-    if (!sessionId) {
-      return res.status(400).json({
-        error: 'no picker session',
-        message: 'Create a picker session and select photos first.',
-      })
-    }
+// The page gets addresses on this server, because Google's need the sign-in added.
+async function pickedPhotos(id, { tokens, sessionId }) {
+  if (!sessionId) return []
+  const r = await fetch(`https://photospicker.googleapis.com/v1/mediaItems?sessionId=${encodeURIComponent(sessionId)}&pageSize=100`, {
+    headers: googleAuthHeaders({ tokens }),
+  })
+  const data = await r.json()
+  if (!r.ok) throw new Error(JSON.stringify(data))
+  return (data.mediaItems || [])
+    .map((m) => m.mediaFile?.baseUrl)
+    .filter(Boolean)
+    .map((url) => `/api/proxy/photo?${new URLSearchParams({ account: id, url: Buffer.from(`${url}=w1600-h900`).toString('base64') })}`)
+}
 
-    console.log('[Photos] Listing picked media for session:', sessionId)
-    const r = await fetch(`https://photospicker.googleapis.com/v1/mediaItems?sessionId=${encodeURIComponent(String(sessionId))}&pageSize=100`, {
-      headers: googleAuthHeaders(),
-    })
-    if (!r.ok) {
-      const errData = await r.json()
-      console.error('[Photos] API error:', errData)
-      return res.status(r.status).json(errData)
+// Every account's photos. A session named here becomes its account's photos.
+app.route('/api/google/photos')
+  .all((req, res, next) => {
+    if (req.query.sessionId) req.google.sessionId = String(req.query.sessionId)
+    if (req.method === 'DELETE' && req.google) req.google.sessionId = undefined
+    next()
+  }, async (req, res) => {
+    try {
+      const lists = await Promise.all([...googleAccounts].map(([id, account]) => pickedPhotos(id, account)))
+      res.json(lists.flat())
+    } catch (err) {
+      console.error('[Photos] Error:', err)
+      res.status(502).send({ error: 'failed' })
     }
-    const data = await r.json()
-    console.log('[Photos] Received', (data.mediaItems || []).length, 'picked items')
-    const urls = (data.mediaItems || [])
-      .map((m) => m.baseUrl || m.mediaFile?.baseUrl)
-      .filter(Boolean)
-    console.log('[Photos] Sample URL:', urls[0] ? `${urls[0].substring(0, 100)}...` : 'none')
-    const photoUrls = urls.map((u) => {
-      // Google Photos base URLs need the size parameter appended
-      const withSize = `${u}=w1600-h900`
-      return withSize
-    })
-    console.log('[Photos] Returning', photoUrls.length, 'photo URLs')
-    res.json(photoUrls)
-  } catch (err) {
-    console.error('[Photos] Error:', err)
-    res.status(500).send({ error: 'failed' })
-  }
+  })
+
+app.delete('/api/google/account', (req, res) => {
+  googleAccounts.delete(req.account)
+  res.json({})
 })
 
 // Proxy endpoint to fetch Google Photos images with proper auth headers
 app.get('/api/proxy/photo', async (req, res) => {
-  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
   try {
     const { url } = req.query
     if (!url) return res.status(400).send({ error: 'missing url' })
     
-    const decodedUrl = Buffer.from(url, 'base64').toString('utf-8')
+    const decodedUrl = Buffer.from(String(url), 'base64').toString('utf-8')
+    if (!isGooglePhotoUrl(decodedUrl)) return res.status(400).send({ error: 'not a Google Photos url' })
     console.log('[Proxy] Fetching photo:', decodedUrl.substring(0, 80))
     
     const photoRes = await fetch(decodedUrl, {
-      headers: {
-        Authorization: `Bearer ${tokenStore.google.access_token}`,
-      },
+      headers: googleAuthHeaders(req.google),
     })
     
     if (!photoRes.ok) {
@@ -165,19 +215,17 @@ app.get('/api/proxy/photo', async (req, res) => {
 
 // Create a Google Photos Picker session.
 app.post('/api/google/picker/session', async (req, res) => {
-  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
   try {
     const r = await fetch('https://photospicker.googleapis.com/v1/sessions', {
       method: 'POST',
       headers: {
-        ...googleAuthHeaders(),
+        ...googleAuthHeaders(req.google),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({}),
     })
     const data = await r.json()
     if (!r.ok) return res.status(r.status).json(data)
-    tokenStore.googleSessionId = data.id
     res.json(data)
   } catch (err) {
     console.error('[Picker] Create session error:', err)
@@ -187,11 +235,10 @@ app.post('/api/google/picker/session', async (req, res) => {
 
 // Check picker session status (mediaItemsSet indicates selection is complete).
 app.get('/api/google/picker/session/:sessionId', async (req, res) => {
-  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
   try {
     const { sessionId } = req.params
     const r = await fetch(`https://photospicker.googleapis.com/v1/sessions/${encodeURIComponent(sessionId)}`, {
-      headers: googleAuthHeaders(),
+      headers: googleAuthHeaders(req.google),
     })
     const data = await r.json()
     if (!r.ok) return res.status(r.status).json(data)
@@ -202,73 +249,44 @@ app.get('/api/google/picker/session/:sessionId', async (req, res) => {
   }
 })
 
-// Proxy endpoint to fetch Google Calendar events
-app.get('/api/google/calendar', async (req, res) => {
-  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
+// Passes the page's calls on to Google Calendar and ClickUp, with the sign-in added.
+async function pass(req, res, url, authorization) {
+  const query = req.originalUrl.split('?')[1]
   try {
-    const now = new Date().toISOString()
-    const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${encodeURIComponent(now)}&maxResults=10&singleEvents=true&orderBy=startTime`, {
-      headers: { Authorization: `Bearer ${tokenStore.google.access_token}` },
+    const r = await fetch(query ? `${url}?${query}` : url, {
+      method: req.method,
+      headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+      body: ['GET', 'DELETE'].includes(req.method) ? undefined : JSON.stringify(req.body),
     })
-    const data = await r.json()
-    const events = (data.items || []).map((it) => ({ id: it.id, title: it.summary || 'No title', start: it.start?.dateTime || it.start?.date }))
-    res.json(events)
+    res.status(r.status === 204 ? 200 : r.status).type('json').send((await r.text()) || '{}')
   } catch (err) {
-    console.error(err)
-    res.status(500).send({ error: 'failed' })
+    console.error('[Pass]', err)
+    res.status(502).json({ error: 'could not reach the internet' })
   }
+}
+
+app.use('/api/google/calendar', (req, res) => {
+  pass(req, res, `https://www.googleapis.com/calendar/v3${req.path}`, `Bearer ${req.google.tokens.access_token}`)
 })
 
-// List calendars for the signed-in Google account.
-app.get('/api/google/calendars', async (req, res) => {
-  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
-  try {
-    const r = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', {
-      headers: googleAuthHeaders(),
-    })
-    const data = await r.json()
-    if (!r.ok) return res.status(r.status).json(data)
-    const calendars = (data.items || []).map((it) => ({
-      id: it.id,
-      summary: it.summary || it.id,
-      primary: Boolean(it.primary),
-      accessRole: it.accessRole,
-    }))
-    res.json(calendars)
-  } catch (err) {
-    console.error('[Calendars] List error:', err)
-    res.status(500).send({ error: 'failed' })
-  }
+app.use('/api/clickup', (req, res) => {
+  if (!tokenStore.clickup) return res.status(401).send({ error: 'not authed' })
+  pass(req, res, `https://api.clickup.com/api/v2${req.path}`, `Bearer ${tokenStore.clickup.access_token}`)
 })
 
-// Get upcoming events for a specific calendar.
-app.get('/api/google/calendar/:calendarId/events', async (req, res) => {
-  if (!tokenStore.google) return res.status(401).send({ error: 'not authed' })
-  try {
-    const { calendarId } = req.params
-    const requestedMax = Number(req.query.maxResults)
-    const maxResults = Number.isFinite(requestedMax)
-      ? Math.max(1, Math.min(20, Math.floor(requestedMax)))
-      : 5
-    const now = new Date().toISOString()
-    const encodedCalId = encodeURIComponent(String(calendarId))
-    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodedCalId}/events?timeMin=${encodeURIComponent(now)}&maxResults=${maxResults}&singleEvents=true&orderBy=startTime`
-    const r = await fetch(url, {
-      headers: googleAuthHeaders(),
-    })
-    const data = await r.json()
-    if (!r.ok) return res.status(r.status).json(data)
-    const events = (data.items || []).map((it) => ({
-      id: it.id,
-      title: it.summary || 'No title',
-      start: it.start?.dateTime || it.start?.date,
-    }))
-    res.json(events)
-  } catch (err) {
-    console.error('[Calendar Events] Fetch error:', err)
-    res.status(500).send({ error: 'failed' })
-  }
-})
+// Stars, recipes and the other things made in the app: one JSON file for each kind.
+const DATA_FOLDER = fileURLToPath(new URL('./data/', import.meta.url))
+
+app.route('/api/store/:name([a-z]+)')
+  .get((req, res) => {
+    const file = `${DATA_FOLDER}${req.params.name}.json`
+    res.type('json').send(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : 'null')
+  })
+  .put((req, res) => {
+    fs.mkdirSync(DATA_FOLDER, { recursive: true })
+    fs.writeFileSync(`${DATA_FOLDER}${req.params.name}.json`, JSON.stringify(req.body))
+    res.json({})
+  })
 
 // --- ClickUp OAuth start ---
 app.get('/auth/clickup', (req, res) => {
@@ -292,27 +310,14 @@ app.get('/auth/clickup/callback', async (req, res) => {
       body: JSON.stringify({ client_id: process.env.CLICKUP_CLIENT_ID, client_secret: process.env.CLICKUP_CLIENT_SECRET, code }),
     })
     const tokenJson = await tokenRes.json()
+    if (!tokenRes.ok) return res.status(tokenRes.status).json(tokenJson)
     tokenStore.clickup = tokenJson
-    res.redirect(`${process.env.FRONTEND_ORIGIN || 'http://localhost:5173'}?authed=clickup`)
+    res.redirect(`${process.env.FRONTEND_ORIGIN || 'http://localhost:5173'}/#settings`)
   } catch (err) {
     console.error(err)
     res.status(500).send('token exchange failed')
   }
 })
 
-// Proxy endpoint to fetch ClickUp user (example)
-app.get('/api/clickup/user', async (req, res) => {
-  if (!tokenStore.clickup) return res.status(401).send({ error: 'not authed' })
-  try {
-    const r = await fetch('https://api.clickup.com/api/v2/user', {
-      headers: { Authorization: tokenStore.clickup.access_token },
-    })
-    const data = await r.json()
-    res.json(data)
-  } catch (err) {
-    console.error(err)
-    res.status(500).send({ error: 'failed' })
-  }
-})
-
-app.listen(PORT, () => console.log(`Auth server listening on http://localhost:${PORT}`))
+// Only this computer can reach it, because it holds the sign-ins.
+app.listen(PORT, 'localhost', () => console.log(`Auth server listening on http://localhost:${PORT}`))

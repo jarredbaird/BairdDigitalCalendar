@@ -1,14 +1,42 @@
+/*
+ * The wall calendar runs Chrome 74. Where a size uses clamp(), min() or cqi, a
+ * plain vw size comes first for it. Flex gap isn't supported there either, so
+ * spaced layouts use grid.
+ */
+
 :root {
-  --gap: 14px;
-  --glass-bg: rgba(14, 20, 31, 0.36);
-  --glass-border: rgba(255, 255, 255, 0.25);
+  --gap: 16px;
+  --pad: 20px;
+  --radius: 14px;
+  --glass-bg: rgba(14, 20, 31, 0.46);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --hairline: rgba(255, 255, 255, 0.2);
   --text-primary: rgba(255, 255, 255, 0.96);
-  --text-muted: rgba(255, 255, 255, 0.72);
-  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  --text-muted: rgba(255, 255, 255, 0.74);
+  --accent: rgba(158, 186, 255, 0.95);
+  font-family: "Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif;
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* Everything on the pages is sized in rem, so it all grows with the screen. */
+html {
+  font-size: 1.05vw;
+}
+
+@media (orientation: portrait) {
+  html {
+    font-size: 1.7vw;
+  }
+}
+
+/* Small windows on a computer */
+@media (max-width: 1100px) {
+  html {
+    font-size: 12px;
+  }
 }
 
 body {
@@ -16,6 +44,7 @@ body {
   padding: 0;
   overflow: hidden;
   color: var(--text-primary);
+  background: #141c2b;
 }
 
 .app {
@@ -25,23 +54,49 @@ body {
   overflow: hidden;
 }
 
+/* Photo background */
+
 .bg-layer {
   position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  overflow: hidden;
+  background: #141c2b;
   will-change: transform, opacity;
 }
 
 .bg-current {
   z-index: 0;
-  animation: kenBurnsDrift 75s ease-in-out infinite alternate;
 }
 
 .bg-previous {
   z-index: 1;
   animation: fadeOut 3500ms ease forwards;
+}
+
+.photo-single,
+.photo-paired {
+  flex: 1 1 0;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+.photo-single {
+  animation: kenBurnsDrift 75s ease-in-out infinite alternate;
+}
+
+/* People's faces are mostly in the upper part, so trim more off the bottom. */
+
+.photo-paired {
+  background-position: center 35%;
+}
+
+.photo-paired + .photo-paired {
+  margin-left: 4px;
 }
 
 @keyframes fadeOut {
@@ -67,360 +122,1593 @@ body {
 
 .app-overlay {
   position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    to bottom,
-    rgba(10, 14, 24, 0.18),
-    rgba(10, 14, 24, 0.28),
-    rgba(10, 14, 24, 0.45)
-  );
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
-  flex-direction: column;
-  padding: 14px;
+  padding: var(--pad);
   z-index: 2;
 }
 
 .glass {
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
-  backdrop-filter: blur(7px);
-  border-radius: 10px;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-radius: var(--radius);
   transition:
     background 0.6s ease,
     border-color 0.6s ease,
     backdrop-filter 0.6s ease;
 }
 
+/* The panels fade to show the photo when nobody has touched the screen. */
+
 .panels-hidden .glass {
   background: transparent;
   border-color: transparent;
+  -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
-.utility-controls {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  transition: opacity 0.6s ease;
+@supports not (backdrop-filter: blur(1px)) {
+  :root {
+    --glass-bg: rgba(14, 20, 31, 0.6);
+  }
 }
 
-.panels-hidden .utility-controls {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.calendar-picker {
-  margin-top: 10px;
-  padding: 10px 12px;
-  transition: opacity 0.6s ease;
-}
-
-.panels-hidden .calendar-picker {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.calendar-picker-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.calendar-picker-title {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-bottom: 8px;
-}
-
-.calendar-picker-message {
-  margin-bottom: 8px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.calendar-picker-close {
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  background: rgba(8, 14, 24, 0.45);
-  color: #fff;
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.calendar-picker-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-}
-
-.calendar-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-}
-
-.calendar-option.disabled {
-  opacity: 0.5;
-}
-
-.utility-controls button {
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  background: rgba(8, 14, 24, 0.45);
-  color: #fff;
-  font-size: 12px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-}
+/* Home: clock on the left, the next days beside it, weather along the bottom */
 
 .dashboard {
   display: grid;
-  grid-template-columns: 210px 1fr;
-  grid-template-rows: 1fr auto;
+  grid-template-columns: 20vw minmax(0, 1fr);
+  grid-template-columns: clamp(220px, 20vw, 440px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   gap: var(--gap);
-  flex: 1;
-  margin-top: 12px;
-  min-height: 0;
+  height: 100%;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 
+/*
+ * Clock text is sized from the pane's own width (cqi), so it can't outgrow the
+ * pane. The font-sizes before it are for browsers without container queries.
+ */
+
 .clock-block {
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  container-type: inline-size;
+  padding: 20px 16px 16px;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 16px;
 }
 
 .clock-time {
   display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  line-height: 0.95;
+  align-items: baseline;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: 4.2vw;
+  font-size: clamp(44px, 4.2vw, 84px);
+  font-size: min(28cqi, 120px);
 }
 
 .clock-time span {
-  font-size: clamp(48px, 5vw, 72px);
   letter-spacing: -0.04em;
   font-weight: 500;
 }
 
 .clock-time small {
-  font-size: clamp(18px, 2vw, 30px);
-  padding-top: 10px;
+  margin-left: 0.22em;
+  font-size: 0.36em;
   color: var(--text-muted);
+}
+
+.clock-day {
+  line-height: 1.2;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .clock-date {
-  font-size: 42px;
-  font-weight: 300;
+  font-size: 2.2vw;
+  font-size: clamp(26px, 2.2vw, 44px);
+  font-size: min(15cqi, 56px);
+  font-weight: 400;
 }
 
 .clock-subdate {
-  font-size: 32px;
-  color: var(--text-muted);
+  font-size: 1.7vw;
+  font-size: clamp(20px, 1.7vw, 34px);
+  font-size: min(11.5cqi, 42px);
   font-weight: 300;
+  color: var(--text-muted);
 }
 
-.photo-source-inline {
-  margin-top: auto;
-  font-size: 12px;
-  color: var(--text-muted);
-}
+/* The next days: one equal column each */
 
 .weekly-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--gap);
   min-height: 0;
 }
 
 .day-column {
-  padding: 10px;
+  padding: 16px;
+  min-width: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .day-column h2 {
-  margin: 0 0 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
-  font-size: 26px;
-  font-weight: 350;
-  letter-spacing: 0.01em;
+  flex: none;
+  margin: 0 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 1.45vw;
+  font-size: clamp(18px, 1.45vw, 32px);
+  font-weight: 500;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .day-column ul {
   list-style: none;
   padding: 0;
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-height: 0;
   overflow: auto;
+  scrollbar-width: none;
+}
+
+.day-column ul::-webkit-scrollbar {
+  display: none;
 }
 
 .day-column li {
-  border-left: 3px solid rgba(158, 186, 255, 0.95);
-  padding-left: 8px;
-  display: flex;
-  flex-direction: column;
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+  display: grid;
   gap: 2px;
 }
 
 .event-time {
   color: var(--text-muted);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 0.9vw;
+  font-size: clamp(14px, 0.9vw, 20px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .event-title {
-  color: var(--text-primary);
-  font-size: 24px;
-  line-height: 1.1;
+  font-size: 1.3vw;
+  font-size: clamp(18px, 1.3vw, 30px);
+  line-height: 1.25;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .empty-day {
-  margin: 6px 0 0;
+  margin: 0;
   color: var(--text-muted);
-  font-size: 20px;
+  font-size: 1.1vw;
+  font-size: clamp(16px, 1.1vw, 24px);
+  line-height: 1.4;
 }
+
+/* Weather */
 
 .weather-strip {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: 18px;
-  padding: 12px 14px;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 32px;
+  padding: 14px 20px;
   align-items: center;
-  transition: opacity 0.6s ease;
-}
-
-.panels-hidden .weather-strip {
-  opacity: 0;
-  pointer-events: none;
 }
 
 .weather-current {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: start;
+  align-items: center;
+  gap: 20px;
+}
+
+.weather-temp {
+  font-size: 3.4vw;
+  font-size: clamp(40px, 3.4vw, 76px);
+  font-weight: 300;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.weather-temp span {
+  font-size: 0.8em;
 }
 
 .weather-stat {
   color: var(--text-muted);
-  font-size: 16px;
-}
-
-.weather-temp {
-  font-size: 70px;
-  font-weight: 300;
-  line-height: 1;
+  font-size: 0.95vw;
+  font-size: clamp(14px, 0.95vw, 20px);
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 .weather-days {
   display: grid;
-  grid-template-columns: repeat(4, minmax(80px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .weather-day {
   text-align: center;
-  font-size: 20px;
+  font-size: 1.1vw;
+  font-size: clamp(16px, 1.1vw, 24px);
+  line-height: 1.3;
   color: var(--text-muted);
 }
 
-.weather-icon {
-  font-size: 36px;
-  line-height: 1.3;
+.weather-label {
+  font-size: 0.88em;
 }
 
-.picker-message {
-  margin: 8px auto 0;
-  max-width: 760px;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 8px;
-  padding: 8px 12px;
-  font-size: 12px;
+.weather-icon {
+  font-size: 1.7em;
+}
+
+.weather-range span {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* A swipe slides the next photo in over the last one */
+
+.slide-in-left,
+.slide-in-right {
+  z-index: 1;
+  animation: slideFromRight 350ms ease-out;
+}
+
+.slide-in-right {
+  animation-name: slideFromLeft;
+}
+
+.slide-out-left,
+.slide-out-right {
+  z-index: 0;
+  animation: none;
+}
+
+@keyframes slideFromRight {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes slideFromLeft {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+/* Controls */
+
+button,
+.button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+.button {
+  border: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 0.6rem;
+  min-height: 2.6rem;
+  padding: 0.3rem 1rem;
+  cursor: pointer;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
+.button {
+  display: inline-block;
+  line-height: 1.9rem;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.primary,
+.button.primary {
+  background: #4f7fe0;
+  border-color: #4f7fe0;
+  color: #fff;
+}
+
+button.danger {
+  color: #ffb0a6;
+}
+
+button.round {
+  width: 2.6rem;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+button.solid {
+  background: rgba(14, 20, 31, 0.75);
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  min-height: 2.6rem;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--glass-border);
+  border-radius: 0.6rem;
+  background: #263248;
+}
+
+textarea {
+  resize: none;
   line-height: 1.4;
 }
 
-.picker-message-dashboard {
+.search {
+  width: 16rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.field > span,
+.hint {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.fields {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.choice,
+.chips,
+.row {
+  display: flex;
+  align-items: center;
+}
+
+/* Flex gap needs Chrome 84, so rows are spaced with margins */
+
+.row > * + *,
+.chips > * + * {
+  margin-left: 0.6rem;
+}
+
+.chips {
+  flex-wrap: wrap;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  border-radius: 1.6rem;
+  opacity: 0.55;
+}
+
+.chip .face {
+  margin-right: 0.4rem;
+}
+
+.dot {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+}
+
+.chip.on {
+  opacity: 1;
+  background: rgba(158, 186, 255, 0.28);
+}
+
+.choice button {
+  border-radius: 0;
+  margin-left: -1px;
+  white-space: nowrap;
+}
+
+.choice button:first-child {
+  border-radius: 0.6rem 0 0 0.6rem;
+}
+
+.choice button:last-child {
+  border-radius: 0 0.6rem 0.6rem 0;
+}
+
+.choice button.on {
+  background: rgba(158, 186, 255, 0.35);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  border: 0;
+  padding: 0;
+  background: none;
+  text-align: left;
+}
+
+.toggle-track {
+  flex: none;
+  position: relative;
+  width: 2.8rem;
+  height: 1.6rem;
+  margin-right: 0.7rem;
+  border-radius: 0.8rem;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.toggle-track::after {
+  content: "";
+  position: absolute;
+  top: 0.2rem;
+  left: 0.2rem;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 0.15s ease;
+}
+
+.toggle.on .toggle-track {
+  background: #4f7fe0;
+}
+
+.toggle.on .toggle-track::after {
+  left: 1.4rem;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+}
+
+.stepper strong {
+  min-width: 4rem;
+  text-align: center;
+  font-size: 1.4rem;
+}
+
+.face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  border: 2px solid;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 1.1rem;
+}
+
+.face-big {
+  width: 3rem;
+  height: 3rem;
+  font-size: 1.8rem;
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+
+.emoji-grid button {
+  padding: 0;
+  font-size: 1.4rem;
+  border-color: transparent;
+  background: none;
+}
+
+.emoji-grid button.on {
+  border-color: var(--accent);
+  background: rgba(158, 186, 255, 0.28);
+}
+
+.colors {
+  display: flex;
+}
+
+.colors button {
+  width: 2rem;
+  min-height: 2rem;
+  height: 2rem;
+  padding: 0;
+  margin-right: 0.5rem;
+  border: 3px solid transparent;
+  border-radius: 50%;
+}
+
+.colors button.on {
+  border-color: #fff;
+}
+
+.notice {
+  margin: 0;
+  padding: 0.6rem 1rem;
+  border-radius: 0.6rem;
+  background: rgba(120, 58, 46, 0.92);
+}
+
+.dashboard .notice {
+  grid-column: 1 / -1;
+}
+
+.notice-floating {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+}
+
+/* Sidebar and pages */
+
+.sidebar {
+  flex: none;
+  width: 6.2rem;
+  margin-right: var(--gap);
+  padding: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  transition:
+    opacity 0.6s ease,
+    margin 0.6s ease;
+}
+
+/* The page grows into the space the menu leaves. */
+
+.panels-hidden .sidebar {
+  margin-left: calc(-6.2rem - var(--gap));
+}
+
+.sidebar button {
+  position: relative;
+  border: 0;
+  background: none;
+  padding: 0.8rem 0;
+  margin-bottom: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+}
+
+.icon {
+  display: block;
+  width: 1.8rem;
+  height: 1.8rem;
+  margin: 0 auto 0.35rem;
+}
+
+.sidebar button.on {
+  color: #fff;
+}
+
+.sidebar button.on::before {
+  content: "";
+  position: absolute;
+  top: 22%;
+  bottom: 22%;
+  left: -0.6rem;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+
+.sidebar button:last-child {
+  margin-top: auto;
+  margin-bottom: 0;
+}
+
+.panels-hidden .sidebar,
+.panels-hidden .photos-page > *,
+.panels-hidden .page-head > :not(h1):not(.row),
+.panels-hidden .page-head > .row > :not(h1),
+.panels-hidden .add-button {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Held or tapped on the faded screen, a task or meal shouldn't react. */
+
+.panels-hidden .page {
+  pointer-events: none;
+}
+
+/* Words sit right on the photo, which can be bright, so they need an edge. */
+
+.panels-hidden {
+  --text-muted: #fff;
+  --hairline: rgba(255, 255, 255, 0.55);
+}
+
+.panels-hidden .dashboard,
+.panels-hidden .page {
+  text-shadow:
+    0 0 2px rgba(0, 0, 0, 0.9),
+    0 1px 4px rgba(0, 0, 0, 0.8),
+    0 0 14px rgba(0, 0, 0, 0.55);
+}
+
+.panels-hidden .task,
+.panels-hidden .reward {
+  background: transparent;
+}
+
+.panels-hidden .event {
+  background: rgba(20, 28, 43, 0.45);
+}
+
+/* These make room on the left and above, like the menu does. */
+
+.panels-hidden .page-head .round,
+.panels-hidden .filter-row {
+  display: none;
+}
+
+.panels-hidden .page-head h1 {
+  margin-left: 0;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.home {
+  height: 100%;
+}
+
+/*
+ * The photo is dimmed a little behind the panels, and more on pages other than
+ * Home and Photos, to read easily. With the panels faded, it isn't dimmed.
+ */
+
+.app-overlay::before,
+.app-overlay::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  transition: opacity 0.6s ease;
+}
+
+.app-overlay::before {
+  background: rgba(13, 19, 31, 0.82);
+  opacity: 0;
+}
+
+.app-overlay::after {
+  background: linear-gradient(
+    to bottom,
+    rgba(10, 14, 24, 0.18),
+    rgba(10, 14, 24, 0.28),
+    rgba(10, 14, 24, 0.45)
+  );
+}
+
+.panels-hidden .app-overlay::after {
+  opacity: 0;
+}
+
+.app:not(.page-home):not(.page-photos):not(.panels-hidden) .app-overlay::before {
+  opacity: 1;
+}
+
+.page {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.page > * + * {
+  margin-top: 0.8rem;
+}
+
+.page h1 {
+  margin: 0 0.8rem;
+  font-size: 1.9rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.page h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.page p {
+  margin-bottom: 0;
+}
+
+.page-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.page-head > h1:first-child {
+  margin-left: 0;
+}
+
+.filter-row {
+  flex: none;
+  justify-content: space-between;
+}
+
+.page-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.blank {
+  margin: auto;
+  padding: 2rem;
+  color: var(--text-muted);
+  font-size: 1.3rem;
+  text-align: center;
+}
+
+.add-button {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.6rem;
+  z-index: 4;
+  width: 4.2rem;
+  height: 4.2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #4f7fe0;
+  color: #fff;
+  font-size: 2.4rem;
+  line-height: 1;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+/* Columns, one for each person or day */
+
+.columns,
+.schedule {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.schedule {
+  height: 100%;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 1rem;
+  overflow: auto;
+}
+
+.schedule .column > * + * {
+  margin-top: 0.5rem;
+}
+
+.columns .column {
+  border-top: 5px solid var(--accent);
+  overflow: hidden;
+}
+
+.column-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 0 0.8rem;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.column-head .face {
+  margin-right: 0.7rem;
+}
+
+.column-head h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.column-head small {
+  color: var(--text-muted);
+}
+
+.column-head strong {
+  margin-left: auto;
+  padding-left: 0.7rem;
+  white-space: nowrap;
+}
+
+.star-total {
+  font-size: 1.6rem;
+}
+
+/* The space at the end keeps the last row clear of the + button */
+
+.column-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.6rem 0 4.5rem;
+}
+
+/* Tasks */
+
+.task {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  margin-bottom: 0.5rem;
+  padding: 0.6rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: rgba(255, 255, 255, 0.09);
+  text-align: left;
+}
+
+.check {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.2rem;
+  min-height: 2.2rem;
+  height: 2.2rem;
+  margin-right: 0.7rem;
+  padding: 0;
+  border: 2px solid var(--text-muted);
+  border-radius: 50%;
+  background: none;
+}
+
+.check.on {
+  border-color: #6cc48f;
+  background: #3f9a66;
+}
+
+.task-text {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.2rem;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 1.1rem;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.task-text small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.task-text em {
+  font-style: normal;
+}
+
+.task-text .late {
+  color: #ffb0a6;
+}
+
+.task.done {
+  opacity: 0.6;
+}
+
+.task.done .task-text {
+  text-decoration: line-through;
+}
+
+.priority {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: #8b93a5;
+}
+
+.priority-1 {
+  background: #e8604f;
+}
+
+.priority-2 {
+  background: #f2b84b;
+}
+
+.priority-3 {
+  background: #6f9df0;
+}
+
+/* Stars and rewards */
+
+.reward {
+  margin-bottom: 0.6rem;
+  padding: 0.7rem;
+  border-radius: 0.7rem;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.reward-text {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.reward-text small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.reward-emoji {
+  margin-right: 0.7rem;
+  font-size: 2rem;
+}
+
+.progress {
+  height: 0.6rem;
+  margin: 0.6rem 0;
+  border-radius: 0.3rem;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.progress i {
+  display: block;
+  height: 100%;
+  transition: width 0.4s ease;
+}
+
+.reward-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.history li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 3rem;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.history b {
+  text-align: right;
+}
+
+.cheer {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  z-index: 10;
+  padding: 1rem 2.4rem;
+  border-radius: 3rem;
+  background: rgba(14, 20, 31, 0.9);
+  font-size: 3rem;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: cheer 1.8s ease both;
+}
+
+@keyframes cheer {
+  0% {
+    transform: translateX(-50%) scale(0.4);
+    opacity: 0;
+  }
+  15% {
+    transform: translateX(-50%) scale(1.15);
+    opacity: 1;
+  }
+  25%,
+  75% {
+    transform: translateX(-50%) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-50%) translateY(-4rem) scale(1);
+    opacity: 0;
+  }
+}
+
+/* Calendar */
+
+/* Buttons center what's in them unless they're laid out as a column */
+
+.event {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 0;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-left: 5px solid;
+  border-radius: 0.4rem;
+  background: #2b3850;
+  text-align: left;
+  line-height: 1.3;
+  overflow: hidden;
+}
+
+.event time {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.event-small {
+  flex: none;
+  display: block;
+  margin-top: 0.2rem;
+  padding: 0.15rem 0.4rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.event-small time {
+  display: inline;
+  margin-right: 0.3rem;
+}
+
+.month {
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: auto repeat(6, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.month-weekday,
+.meal-day {
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.month-day {
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.month-day small {
+  color: var(--text-muted);
+}
+
+.month-day.today {
+  border-color: var(--accent);
+  background: rgba(158, 186, 255, 0.2);
+}
+
+.faded {
+  opacity: 0.5;
+}
+
+.hours {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.hours-head {
+  flex: none;
+  display: grid;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.hours-head > div {
+  min-width: 0;
+  padding: 0 0.3rem;
+  text-align: center;
+}
+
+.hours-head .today b,
+.meal-day.today {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.hours-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.hours-body {
+  display: grid;
+}
+
+.hour-label {
+  height: 3rem;
+  padding-right: 0.6rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  line-height: 1;
+  text-align: right;
+}
+
+.hours-day {
+  position: relative;
+  border-left: 1px solid var(--hairline);
+}
+
+.hour-slot {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  height: 3rem;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0;
+  background: none;
+}
+
+.hours-day .event {
+  border-top: 1px solid #141c2b;
+  border-right: 1px solid #141c2b;
+}
+
+/* Meals */
+
+.meal-week {
+  display: grid;
+  grid-template-columns: 7rem repeat(7, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.meal-category {
   align-self: center;
+  padding: 0.6rem;
+  border-left: 5px solid;
+  font-weight: 600;
+  word-break: break-word;
 }
 
-@media (max-width: 1300px) {
-  .clock-date {
-    font-size: 34px;
-  }
-
-  .clock-subdate {
-    font-size: 24px;
-  }
-
-  .day-column h2 {
-    font-size: 22px;
-  }
-
-  .event-title {
-    font-size: 20px;
-  }
-
-  .event-time {
-    font-size: 13px;
-  }
-
-  .weather-temp {
-    font-size: 58px;
-  }
+.meal-slot {
+  min-width: 0;
+  padding: 0.4rem;
+  overflow: auto;
+  cursor: pointer;
 }
 
-@media (max-width: 980px) {
-  .app-overlay {
-    overflow: auto;
-  }
+.meal {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  margin-bottom: 0.3rem;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  color: #141c2b;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  word-break: break-word;
+}
 
-  .dashboard {
-    display: flex;
+.recipe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  grid-auto-rows: 10rem;
+  gap: var(--gap);
+  overflow: auto;
+}
+
+.recipe-grid .blank {
+  grid-column: 1 / -1;
+}
+
+.recipe {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 0.9rem;
+  border-top: 5px solid;
+  text-align: left;
+  overflow: hidden;
+}
+
+.recipe small,
+.recipe span {
+  color: var(--text-muted);
+}
+
+.recipe b {
+  margin: 0.2rem 0 0.4rem;
+  font-size: 1.2rem;
+}
+
+.ingredients {
+  margin: 0;
+  padding-left: 1.4rem;
+  line-height: 1.5;
+}
+
+.shopping {
+  padding: 1rem;
+  overflow: auto;
+}
+
+.shopping .task-text small {
+  display: inline;
+}
+
+.category-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 1rem;
+}
+
+/* Photos */
+
+.photos-page > * {
+  transition: opacity 0.6s ease;
+}
+
+.photo-count {
+  padding: 0.4rem 1rem;
+  border-radius: 1rem;
+  background: rgba(14, 20, 31, 0.75);
+}
+
+.photo-back,
+.photo-next {
+  position: absolute;
+  top: 50%;
+  left: 0;
+}
+
+.photo-next {
+  left: auto;
+  right: 0;
+}
+
+.qr {
+  display: block;
+  width: 22rem;
+  margin: 0 auto;
+}
+
+/* Settings */
+
+.settings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+.settings .column > * + * {
+  margin-top: 1rem;
+}
+
+.setting {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+}
+
+.setting > * + * {
+  margin-left: 1rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+/* Dialogs open near the top, clear of the on-screen keyboard */
+
+.dialog-back {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 3vh 1rem;
+  background: rgba(6, 9, 16, 0.6);
+  margin: 0;
+}
+
+.page > .dialog-back {
+  margin: 0;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  width: 44rem;
+  max-width: 100%;
+  max-height: 94vh;
+  border: 1px solid var(--glass-border);
+  border-radius: 1rem;
+  background: #1a2436;
+}
+
+.dialog-wide {
+  width: 64rem;
+}
+
+.dialog-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.4rem 0.4rem;
+}
+
+.dialog-head h2 {
+  min-width: 0;
+  font-size: 1.5rem;
+  word-break: break-word;
+}
+
+.dialog-body {
+  display: grid;
+  gap: 1rem;
+  padding: 0.6rem 1.4rem 1.4rem;
+  overflow: auto;
+}
+
+.dialog-body p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dialog-foot > * + * {
+  margin-left: 0.7rem;
+}
+
+.notes {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.pick-list {
+  max-height: 50vh;
+  overflow: auto;
+}
+
+.pick-list > button,
+.pick-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin-bottom: 0.4rem;
+}
+
+.pick-list > button.on {
+  border-color: var(--accent);
+}
+
+.pick-list h2 {
+  margin: 0.8rem 0 0.5rem;
+  font-size: 1rem;
+  color: var(--text-muted);
+}
+
+.pick-list .toggle {
+  margin-bottom: 0.5rem;
+}
+
+.pick-row button:first-child {
+  flex: 1;
+  text-align: left;
+}
+
+.pick-row button + button {
+  margin-left: 0.4rem;
+}
+
+/* Portrait displays: the clock becomes a banner, and the menu a bar on top */
+
+@media (orientation: portrait) {
+  .bg-layer {
     flex-direction: column;
   }
 
-  .weekly-grid {
-    grid-template-columns: repeat(2, minmax(150px, 1fr));
+  .photo-paired + .photo-paired {
+    margin: 4px 0 0;
   }
 
-  .weather-strip {
-    grid-template-columns: 1fr;
+  .app-overlay {
+    flex-direction: column;
   }
 
-  .weather-current {
-    align-items: center;
-  }
-}
-
-@media (max-width: 640px) {
-  .utility-controls {
-    justify-content: center;
-    flex-wrap: wrap;
+  .sidebar {
+    flex-direction: row;
+    width: auto;
+    height: 6.2rem;
+    margin: 0 0 var(--gap);
   }
 
-  .calendar-picker-list {
-    justify-content: center;
+  .panels-hidden .sidebar {
+    margin: calc(-6.2rem - var(--gap)) 0 var(--gap);
+  }
+
+  .sidebar button {
+    flex: 1;
+    margin: 0;
+  }
+
+  .sidebar button:last-child {
+    margin: 0;
+  }
+
+  .sidebar button.on::before {
+    top: -0.6rem;
+    right: 30%;
+    bottom: auto;
+    left: 30%;
+    width: auto;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
+  }
+
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
   }
 
   .clock-block {
-    text-align: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: none;
     align-items: center;
+    padding: 16px 20px;
+  }
+
+  .clock-time {
+    font-size: 11vw;
+    font-size: min(14cqi, 120px);
+  }
+
+  .clock-day {
+    text-align: right;
+  }
+
+  .clock-date {
+    font-size: 4vw;
+    font-size: min(5cqi, 52px);
+  }
+
+  .clock-subdate {
+    font-size: 3vw;
+    font-size: min(3.8cqi, 40px);
   }
 
   .weekly-grid {
-    grid-template-columns: 1fr;
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: minmax(0, 1fr);
   }
 
-  .weather-days {
-    grid-template-columns: repeat(2, minmax(80px, 1fr));
+  .day-column h2 {
+    font-size: 1.4rem;
+  }
+
+  .event-time,
+  .weather-stat {
+    font-size: 1rem;
+  }
+
+  .event-title {
+    font-size: 1.3rem;
+  }
+
+  .weather-temp {
+    font-size: 3.6rem;
+  }
+
+  .weather-day {
+    font-size: 1.1rem;
+  }
+
+  .page-head {
+    flex-wrap: wrap;
+  }
+
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .columns {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+  }
+
+  .meal-week {
+    grid-template-columns: 6.4rem repeat(7, minmax(0, 1fr));
   }
 }
