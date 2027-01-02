@@ -85,10 +85,6 @@ body {
   background-size: cover;
 }
 
-.photo-single {
-  animation: kenBurnsDrift 75s ease-in-out infinite alternate;
-}
-
 /* People's faces are mostly in the upper part, so trim more off the bottom. */
 
 .photo-paired {
@@ -105,18 +101,6 @@ body {
   }
   to {
     opacity: 0;
-  }
-}
-
-@keyframes kenBurnsDrift {
-  0% {
-    transform: scale(1.01) translate3d(-0.5%, -0.5%, 0);
-  }
-  50% {
-    transform: scale(1.03) translate3d(0.4%, 0.5%, 0);
-  }
-  100% {
-    transform: scale(1.01) translate3d(-0.3%, 0.2%, 0);
   }
 }
 
@@ -152,9 +136,30 @@ body {
   backdrop-filter: none;
 }
 
+/*
+ * The wall calendar has no blur, and a slow chip. Fading the panels in would
+ * redraw the whole page at every step, just when the menu slides in, so there
+ * they come back at once. The page is kept as a picture of its own, so the menu
+ * can move without the page being drawn again.
+ */
+
 @supports not (backdrop-filter: blur(1px)) {
   :root {
     --glass-bg: rgba(14, 20, 31, 0.6);
+  }
+
+  .glass {
+    transition: none;
+  }
+
+  .panels-hidden .glass {
+    transition:
+      background 0.6s ease,
+      border-color 0.6s ease;
+  }
+
+  .content {
+    will-change: opacity;
   }
 }
 
@@ -693,15 +698,27 @@ textarea {
   padding: 0.6rem;
   display: flex;
   flex-direction: column;
+  will-change: transform, opacity;
   transition:
-    opacity 0.6s ease,
-    margin 0.6s ease;
+    transform 0.6s ease,
+    opacity 0.6s ease;
 }
 
-/* The page grows into the space the menu leaves. */
+/*
+ * The menu slides as one finished picture, which is quick to move. Its margin
+ * gives its space to the page in one step: once it has slid out, and right away
+ * when it comes back. Sliding the margin would lay out the page at every step.
+ */
 
 .panels-hidden .sidebar {
   margin-left: calc(-6.2rem - var(--gap));
+  background: var(--glass-bg);
+  border-color: var(--glass-border);
+  transform: translateX(calc(-6.2rem - var(--pad)));
+  transition:
+    transform 0.6s ease,
+    opacity 0.6s ease,
+    margin 0s 0.6s;
 }
 
 .sidebar button {
@@ -759,7 +776,7 @@ textarea {
 
 /* Words sit right on the photo, which can be bright, so they need an edge. */
 
-.panels-hidden {
+.panels-hidden .content {
   --text-muted: #fff;
   --hairline: rgba(255, 255, 255, 0.55);
 }
@@ -816,6 +833,7 @@ textarea {
   bottom: 0;
   left: 0;
   z-index: -1;
+  will-change: opacity;
   transition: opacity 0.6s ease;
 }
 
@@ -1613,6 +1631,7 @@ textarea {
 
   .panels-hidden .sidebar {
     margin: calc(-6.2rem - var(--gap)) 0 var(--gap);
+    transform: translateY(calc(-6.2rem - var(--pad)));
   }
 
   .sidebar button {
