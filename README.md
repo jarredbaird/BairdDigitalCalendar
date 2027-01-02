@@ -2,7 +2,7 @@
 
 A family calendar for a wall display, made with Vite and React.
 
-- **Home**: clock, the next four days of the family Google calendar, weather, and your photos behind it all. Swipe to change the photo. On a wide screen, vertical photos show two at a time.
+- **Home**: the time, today's weather and the nearest countdown; what's left of today with tonight's dinner, and the next three days; and a column for each person with the tasks they can do now. Your photos are behind it all. Swipe to change the photo. On a wide screen, vertical photos show two at a time.
 - **Calendar**: day, week, month and schedule views of the family Google calendar. Events can be added and changed.
 - **Tasks**: a ClickUp list or view, with a column for each assignee. Finishing a task closes it in ClickUp and earns its stars.
 - **Stars**: star totals, rewards to redeem, and stars given or taken away.

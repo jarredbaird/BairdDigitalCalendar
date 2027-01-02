@@ -34,7 +34,11 @@ export function timeKey(date: Date): string {
 }
 
 export function timeLabel(date: Date): string {
-  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return date.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
 }
 
 export function dayLabel(

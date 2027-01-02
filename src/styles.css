@@ -1,7 +1,7 @@
 /*
- * The wall calendar runs Chrome 74. Where a size uses clamp(), min() or cqi, a
- * plain vw size comes first for it. Flex gap isn't supported there either, so
- * spaced layouts use grid.
+ * The wall calendar runs Chrome 74. Where a size uses clamp(), a plain vw size
+ * comes first for it. Flex gap isn't supported there either, so spaced layouts
+ * use grid.
  */
 
 :root {
@@ -163,178 +163,6 @@ body {
   }
 }
 
-/* Home: clock on the left, the next days beside it, weather along the bottom */
-
-.dashboard {
-  display: grid;
-  grid-template-columns: 20vw minmax(0, 1fr);
-  grid-template-columns: clamp(220px, 20vw, 440px) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: var(--gap);
-  height: 100%;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-}
-
-/*
- * Clock text is sized from the pane's own width (cqi), so it can't outgrow the
- * pane. The font-sizes before it are for browsers without container queries.
- */
-
-.clock-block {
-  container-type: inline-size;
-  padding: 20px 16px 16px;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 16px;
-}
-
-.clock-time {
-  display: flex;
-  align-items: baseline;
-  line-height: 1;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  font-size: 4.2vw;
-  font-size: clamp(44px, 4.2vw, 84px);
-  font-size: min(28cqi, 120px);
-}
-
-.clock-time span {
-  letter-spacing: -0.04em;
-  font-weight: 500;
-}
-
-.clock-time small {
-  margin-left: 0.22em;
-  font-size: 0.36em;
-  color: var(--text-muted);
-}
-
-.clock-day {
-  line-height: 1.2;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-}
-
-.clock-date {
-  font-size: 2.2vw;
-  font-size: clamp(26px, 2.2vw, 44px);
-  font-size: min(15cqi, 56px);
-  font-weight: 400;
-}
-
-.clock-subdate {
-  font-size: 1.7vw;
-  font-size: clamp(20px, 1.7vw, 34px);
-  font-size: min(11.5cqi, 42px);
-  font-weight: 300;
-  color: var(--text-muted);
-}
-
-/* The nearest countdown, at the foot of the clock's pane */
-
-.next-countdown {
-  align-self: end;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  padding: 14px 0 0;
-  border: 0;
-  border-top: 1px solid var(--hairline);
-  border-radius: 0;
-  background: none;
-  line-height: 1.2;
-  text-align: left;
-  text-shadow: inherit;
-}
-
-.next-countdown .clock-subdate {
-  max-width: 100%;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-}
-
-/* The next days: one equal column each */
-
-.weekly-grid {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  gap: var(--gap);
-  min-height: 0;
-}
-
-.day-column {
-  padding: 16px;
-  min-width: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.day-column h2 {
-  flex: none;
-  margin: 0 0 14px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--hairline);
-  font-size: 1.45vw;
-  font-size: clamp(18px, 1.45vw, 32px);
-  font-weight: 500;
-  line-height: 1.25;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.day-column ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  align-content: start;
-  gap: 14px;
-  min-height: 0;
-  overflow: auto;
-  scrollbar-width: none;
-}
-
-.day-column ul::-webkit-scrollbar {
-  display: none;
-}
-
-.day-column li {
-  border-left: 3px solid var(--accent);
-  padding-left: 10px;
-  display: grid;
-  gap: 2px;
-}
-
-.event-time {
-  color: var(--text-muted);
-  font-size: 0.9vw;
-  font-size: clamp(14px, 0.9vw, 20px);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.event-title {
-  font-size: 1.3vw;
-  font-size: clamp(18px, 1.3vw, 30px);
-  line-height: 1.25;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-
 .empty-day {
   margin: 0;
   color: var(--text-muted);
@@ -343,70 +171,246 @@ body {
   line-height: 1.4;
 }
 
-/* Weather */
+/*
+ * Home: clock, weather and countdown on top, today and the next days under
+ * them, and everyone's tasks along the bottom. It's read from across the room,
+ * so each pane shows fewer things rather than smaller ones.
+ */
 
-.weather-strip {
-  grid-column: 1 / -1;
+.dashboard {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 32px;
-  padding: 14px 20px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: var(--gap);
+  height: 100%;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 
-.weather-current {
+/* Buttons don't take it from the page by themselves. */
+.dashboard button {
+  text-shadow: inherit;
+}
+
+.dashboard .empty-day {
+  font-size: 1.25rem;
+}
+
+/* One big thing with a line under it */
+
+.glances {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: var(--gap);
+}
+
+.glance {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 0.8rem 1.3rem;
+  text-align: left;
+}
+
+.glance strong {
+  font-size: 5rem;
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.glance strong small {
+  margin-left: 0.3em;
+  font-size: 0.4em;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.glance strong i {
+  margin-right: 0.2em;
+  font-size: 0.8em;
+  font-style: normal;
+}
+
+.glance span {
+  max-width: 100%;
+  font-size: 1.7rem;
+  line-height: 1.25;
+  color: var(--text-muted);
+}
+
+.next-countdown {
+  border-radius: var(--radius);
+  background: rgba(46, 66, 116, 0.66);
+}
+
+.two-lines {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* Today is the widest, with the next days beside it */
+
+.weekly-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--gap);
+  min-height: 0;
+}
+
+.day-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.9rem 1.1rem;
+  overflow: hidden;
+}
+
+.day-column h2 {
+  flex: none;
+  margin: 0 0 0.7rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 1.6rem;
+  font-weight: 500;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.day-event {
+  border-left: 4px solid var(--accent);
+  padding-left: 0.7rem;
+  font-size: 1.5rem;
+  line-height: 1.9rem;
+}
+
+.day-column.today .day-event {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+}
+
+.day-event time {
+  color: var(--text-muted);
+  font-size: 1.2rem;
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dinner {
+  flex: none;
+  margin: 0.3rem 0 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--hairline);
+  font-size: 1.4rem;
+  line-height: 1.3;
+}
+
+/* Rows that fit whole, and how many more there are */
+
+.fitting {
+  position: relative;
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  align-content: start;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+
+.fitting-more {
+  flex: none;
+  min-height: 1.5rem;
+  margin: 0.2rem 0 0;
+  color: var(--text-muted);
+  font-size: 1.15rem;
+  line-height: 1.5rem;
+}
+
+/* A column of tasks for each person */
+
+.home-tasks {
   display: grid;
   grid-auto-flow: column;
-  justify-content: start;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--gap);
+  min-height: 0;
+}
+
+.home-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.7rem 0.9rem;
+  border-top: 5px solid var(--accent);
+  overflow: hidden;
+}
+
+.home-person,
+.home-task-name {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.home-person {
+  flex: none;
+  display: flex;
   align-items: center;
-  gap: 20px;
+  min-height: 2.4rem;
+  margin-bottom: 0.5rem;
 }
 
-.weather-temp {
-  font-size: 3.4vw;
-  font-size: clamp(40px, 3.4vw, 76px);
-  font-weight: 300;
-  line-height: 1;
-  white-space: nowrap;
+.home-person .face {
+  margin-right: 0.5rem;
 }
 
-.weather-temp span {
-  font-size: 0.8em;
-}
-
-.weather-stat {
-  color: var(--text-muted);
-  font-size: 0.95vw;
-  font-size: clamp(14px, 0.95vw, 20px);
-  line-height: 1.5;
-  white-space: nowrap;
-}
-
-.weather-days {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.weather-day {
-  text-align: center;
-  font-size: 1.1vw;
-  font-size: clamp(16px, 1.1vw, 24px);
-  line-height: 1.3;
-  color: var(--text-muted);
-}
-
-.weather-label {
-  font-size: 0.88em;
-}
-
-.weather-icon {
-  font-size: 1.7em;
-}
-
-.weather-range span {
-  color: var(--text-primary);
+.home-person h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.5rem;
   font-weight: 600;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-task {
+  display: flex;
+  align-items: flex-start;
+}
+
+.home-task .check {
+  margin-right: 0.6rem;
+}
+
+.home-task-name {
+  flex: 1;
+  min-height: 2.2rem;
+  padding: 0.25rem 0;
+  font-size: 1.3rem;
+  line-height: 1.3;
 }
 
 /* A swipe slides the next photo in over the last one */
@@ -1684,7 +1688,7 @@ textarea {
   margin-left: 0.4rem;
 }
 
-/* Portrait displays: the clock becomes a banner, and the menu a bar on top */
+/* Portrait displays: today gets a row of its own, and the menu is a bar on top */
 
 @media (orientation: portrait) {
   .bg-layer {
@@ -1730,75 +1734,37 @@ textarea {
     border-radius: 0 0 3px 3px;
   }
 
+  .glance {
+    padding: 0.8rem 1rem;
+  }
+
+  .glance strong {
+    font-size: 4.2rem;
+  }
+
+  .next-countdown strong {
+    font-size: 3.4rem;
+  }
+
   .dashboard {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-  }
-
-  .clock-block {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: none;
-    align-items: center;
-    padding: 16px 20px;
-  }
-
-  .clock-time {
-    font-size: 11vw;
-    font-size: min(14cqi, 120px);
-  }
-
-  .clock-day {
-    text-align: right;
-  }
-
-  .clock-date {
-    font-size: 4vw;
-    font-size: min(5cqi, 52px);
-  }
-
-  .clock-subdate {
-    font-size: 3vw;
-    font-size: min(3.8cqi, 40px);
-  }
-
-  .next-countdown {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    align-items: baseline;
-  }
-
-  .next-countdown .clock-date {
-    flex: none;
-    margin-right: 1rem;
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .weekly-grid {
-    grid-auto-flow: row;
-    grid-auto-columns: auto;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: none;
     grid-auto-rows: minmax(0, 1fr);
   }
 
-  .day-column h2 {
-    font-size: 1.4rem;
+  .day-column.today {
+    grid-column: 1 / -1;
   }
 
-  .event-time,
-  .weather-stat {
-    font-size: 1rem;
-  }
-
-  .event-title {
-    font-size: 1.3rem;
-  }
-
-  .weather-temp {
-    font-size: 3.6rem;
-  }
-
-  .weather-day {
-    font-size: 1.1rem;
+  .home-tasks {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: minmax(0, 1fr);
   }
 
   .page-head {

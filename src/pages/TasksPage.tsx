@@ -3,12 +3,10 @@ import { problemText } from "../lib/api";
 import {
   addTask,
   changeTask,
-  completeTask,
   fieldsForView,
   isTaskOf,
   keepFields,
   listFields,
-  listMembers,
   listTasks,
   setFields,
   setStatus,
@@ -19,14 +17,12 @@ import {
 import { dayKey, dayLabel, fromDayKey, nearDayLabel, timeLabel } from "../lib/dates";
 import { useNow } from "../lib/hooks";
 import {
-  newPerson,
   personOfTitle,
   starTotal,
   withoutPrefix,
   withPrefix,
 } from "../lib/people";
 import {
-  newId,
   peopleDoc,
   Person,
   Settings,
@@ -36,6 +32,7 @@ import {
   taskStarsDoc,
   useDoc,
 } from "../lib/store";
+import { isDueNow, taskColumns, useFinishing, useTasks } from "../lib/tasks";
 import {
   Choice,
   Dialog,
@@ -49,98 +46,24 @@ import {
 
 const PRIORITIES = ["", "Urgent", "High", "Normal", "Low"];
 
-function useTasks(source: Settings["taskSource"]) {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [more, setMore] = useState(false);
-  const [problem, setProblem] = useState("");
-  const [version, setVersion] = useState(0);
-  const key = source ? `${source.kind}/${source.id}` : "";
-
-  useEffect(() => {
-    setTasks([]);
-    setMore(false);
-  }, [key]);
-
-  useEffect(() => {
-    if (!source) return;
-    let current = true;
-    const load = async () => {
-      try {
-        const found = await listTasks(source);
-        if (!current) return;
-        setTasks(found.tasks);
-        setMore(found.more);
-        setProblem("");
-        await matchPeople(found.tasks);
-      } catch (err) {
-        if (current) setProblem(problemText(err, "ClickUp"));
-      }
-    };
-    load();
-    const refresh = setInterval(load, 2 * 60 * 1000);
-    return () => {
-      current = false;
-      clearInterval(refresh);
-    };
-  }, [key, version]);
-
-  return { tasks, setTasks, more, problem, reload: () => setVersion((v) => v + 1) };
-}
-
-/**
- * Links ClickUp's members to the people here by first name, so someone added
- * here before joining ClickUp keeps their column. Anyone else who has a task
- * gets a new one.
- */
-async function matchPeople(tasks: Task[]) {
-  await peopleDoc.load();
-  if (!peopleDoc.loaded) return;
-  const assigned = tasks.flatMap((task) => task.assignees);
-  const anyoneUnlinked = peopleDoc.value.some((p) => p.clickupIds.length === 0);
-  const members =
-    anyoneUnlinked && tasks[0]?.teamId ? await listMembers(tasks[0].teamId) : [];
-
-  const matched = (people: Person[]) => {
-    let next = people;
-    const known = (id: number) => next.some((p) => p.clickupIds.includes(id));
-    for (const { id, name } of [...assigned, ...members]) {
-      if (known(id)) continue;
-      const match = next.find(
-        (p) => p.clickupIds.length === 0 && firstName(p.name) === firstName(name),
-      );
-      if (match) {
-        next = next.map((p) => (p === match ? { ...p, clickupIds: [id] } : p));
-      } else if (assigned.some((user) => user.id === id)) {
-        next = [...next, newPerson(next, name.split(" ")[0], [id])];
-      }
-    }
-    return next;
-  };
-  if (matched(peopleDoc.value) !== peopleDoc.value) await peopleDoc.update(matched);
-}
-
-/** "sam" for "Sam Smith", and for "sam.smith@example.com". */
-function firstName(name: string): string {
-  return name.trim().toLowerCase().split(/[\s.@]/)[0];
-}
-
 export default function TasksPage() {
   const settings = useDoc(settingsDoc);
   const people = useDoc(peopleDoc);
   const stars = useDoc(starsDoc);
-  const taskStars = useDoc(taskStarsDoc);
   const now = useNow(60 * 1000);
   const { tasks, setTasks, more, problem, reload } = useTasks(
     settings.taskSource,
+  );
+  const { complete, starsFor, cheer, failed, setFailed } = useFinishing(
+    setTasks,
+    reload,
   );
   const [filter, setFilter] = useState<"now" | "all">("now");
   const [opened, setOpened] = useState<{ task: Task; person?: Person } | null>(
     null,
   );
   const [adding, setAdding] = useState(false);
-  const [failed, setFailed] = useState("");
   const [note, setNote] = useState("");
-  const [cheer, setCheer] = useState("");
 
   useEffect(() => {
     if (!note) return;
@@ -148,46 +71,9 @@ export default function TasksPage() {
     return () => clearTimeout(clear);
   }, [note]);
 
-  const starsFor = (task: Task) =>
-    taskStars[task.id] ?? task.stars ?? settings.defaultStars;
-
-  const complete = async (task: Task, person?: Person, stars = starsFor(task)) => {
-    setOpened(null);
-    setFailed("");
-    setTasks((all) => all.filter((t) => t.id !== task.id));
-    try {
-      await completeTask(task);
-    } catch (err) {
-      setTasks((all) => [...all, task]);
-      setFailed(
-        `“${task.name}” wasn't marked done. ${problemText(err, "ClickUp")}`,
-      );
-      return;
-    }
-    const amount = person ? stars : 0;
-    await starsDoc.update((entries) => [
-      ...entries,
-      {
-        id: newId(),
-        personId: person?.id || "",
-        amount,
-        reason: withoutPrefix(person, task.name),
-        at: new Date().toISOString(),
-        taskId: task.id,
-        undo: { status: task.status },
-      },
-    ]);
-    if (person && amount > 0) {
-      setCheer(`${person.emoji} +${amount} ⭐`);
-      setTimeout(() => setCheer(""), 1800);
-    }
-    // A repeating task comes back with its next date.
-    reload();
-  };
-
   const isShowing = async (taskId: string) => {
     const found = await listTasks(settings.taskSource!);
-    setTasks(found.tasks);
+    setTasks(() => found.tasks);
     return found.more || found.tasks.some((task) => task.id === taskId);
   };
   const hiddenNote = (name: string) =>
@@ -257,34 +143,13 @@ export default function TasksPage() {
   }
 
   const today = dayKey(now);
-  const shown = tasks
-    .filter((task) => filter === "all" || !task.due || dayKey(task.due) <= today)
-    .sort(
-      (a, b) =>
-        (a.due?.getTime() ?? Infinity) - (b.due?.getTime() ?? Infinity) ||
-        (a.priority || 5) - (b.priority || 5) ||
-        0,
-    );
-  const doneToday = stars.filter(
-    (entry) => entry.undo && dayKey(new Date(entry.at)) === today,
+  const columns = taskColumns(
+    filter === "all" ? tasks : tasks.filter((task) => isDueNow(task, now)),
+    settings,
+    people,
+    stars,
+    now,
   );
-  const columns: { person?: Person; tasks: Task[]; done: StarEntry[] }[] = people
-    .filter((person) => !person.hidden)
-    .map((person) => ({
-      person,
-      tasks: shown.filter((task) => isTaskOf(person, task)),
-      done: doneToday.filter((entry) => entry.personId === person.id),
-    }));
-  if (settings.showUnassigned) {
-    columns.push({
-      tasks: shown.filter(
-        (task) =>
-          task.assignees.length === 0 &&
-          !people.some((person) => isTaskOf(person, task)),
-      ),
-      done: doneToday.filter((entry) => entry.personId === ""),
-    });
-  }
 
   return (
     <div className="page">
@@ -385,14 +250,15 @@ export default function TasksPage() {
             setOpened(null);
             if (inClickUp) changed(task);
           }}
-          onComplete={(task, chosen, stars) =>
+          onComplete={(task, chosen, stars) => {
+            setOpened(null);
             // Someone who still has it keeps the credit for their column.
             complete(
               task,
               chosen.find((p) => p.id === opened.person?.id) || chosen[0],
               stars,
-            )
-          }
+            );
+          }}
         />
       )}
       {adding && (

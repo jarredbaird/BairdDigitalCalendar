@@ -1,23 +1,14 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { dayLabel, timeLabel } from "./dates";
 
 /** A town to show the weather for. */
 export type WeatherPlace = { name: string; latitude: number; longitude: number };
 
-type WeatherDay = {
-  label: string;
-  code: number;
-  tempMax: number;
-  tempMin: number;
-  sunrise: string;
-};
-
 type Weather = {
   currentTemp: number;
-  windSpeed: number;
   code: number;
-  days: WeatherDay[];
+  todayMax: number;
+  todayMin: number;
 };
 
 async function getJson(url: string) {
@@ -47,27 +38,15 @@ async function fetchWeather(
 ): Promise<Weather> {
   const { current, daily } = await getJson(
     `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
-      "&current=temperature_2m,weather_code,wind_speed_10m" +
-      "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise" +
-      "&temperature_unit=fahrenheit&wind_speed_unit=mph" +
-      "&forecast_days=4&timezone=auto",
+      "&current=temperature_2m,weather_code" +
+      "&daily=temperature_2m_max,temperature_2m_min" +
+      "&temperature_unit=fahrenheit&forecast_days=1&timezone=auto",
   );
-  const days: WeatherDay[] = daily.time.map((date: string, idx: number) => ({
-    // Without a time, the date is read as UTC and lands a day early here.
-    label:
-      idx === 0 ? "Today" : (
-        dayLabel(new Date(`${date}T00:00`), { weekday: "short" })
-      ),
-    code: daily.weather_code[idx],
-    tempMax: Math.round(daily.temperature_2m_max[idx]),
-    tempMin: Math.round(daily.temperature_2m_min[idx]),
-    sunrise: timeLabel(new Date(daily.sunrise[idx])),
-  }));
   return {
     currentTemp: Math.round(current.temperature_2m),
-    windSpeed: Math.round(current.wind_speed_10m),
     code: current.weather_code,
-    days,
+    todayMax: Math.round(daily.temperature_2m_max[0]),
+    todayMin: Math.round(daily.temperature_2m_min[0]),
   };
 }
 

@@ -20,6 +20,23 @@ export function useNow(everyMs: number): Date {
   return now;
 }
 
+/**
+ * The current time, redrawn when the minute changes. It looks every second, so
+ * it's right again soon after the screen has been off.
+ */
+export function useMinute(): Date {
+  const minute = (time: Date) => Math.floor(time.getTime() / 60000);
+  const [now, setNow] = useState(new Date());
+  useEffect(() => {
+    const tick = setInterval(() => {
+      const next = new Date();
+      setNow((shown) => (minute(shown) === minute(next) ? shown : next));
+    }, 1000);
+    return () => clearInterval(tick);
+  }, []);
+  return now;
+}
+
 /** Events of the calendars that show, for some days, refreshed every minute. */
 export function useEvents(settings: Settings, from: Date, days: number) {
   const calendars = shownCalendars(settings);
